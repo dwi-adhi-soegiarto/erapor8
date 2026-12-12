@@ -99,8 +99,6 @@ class SettingController extends Controller
                 'url_dapodik' => get_setting('url_dapodik', request()->sekolah_id),
                 'token_dapodik' => get_setting('token_dapodik', request()->sekolah_id),
                 'logo_sekolah' => get_setting('logo_sekolah', request()->sekolah_id),
-                'logo_dinas' => get_setting('logo_dinas', request()->sekolah_id),
-                'kop_gambar' => get_setting('kop_gambar', request()->sekolah_id),
                 'bg_login' => get_setting('bg_login'),
                 'ttd_kepsek' => get_setting('ttd_kepsek', request()->sekolah_id, request()->semester_id),
                 'ttd_tinggi' => get_setting('ttd_tinggi', request()->sekolah_id, request()->semester_id),
@@ -129,8 +127,6 @@ class SettingController extends Controller
                 'zona' => 'required',
                 'photo' => 'nullable|image|mimes:jpg,jpeg,png|max:1024',
                 'bg_login' => 'nullable|image|mimes:jpg,jpeg,png|max:1024',
-                'logo_dinas' => 'nullable|image|mimes:jpg,jpeg,png|max:1024',
-                'kop_gambar' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
                 'ttd_kepsek' => 'nullable|image|mimes:jpg,jpeg,png|max:1024',
                 'ttd_tinggi' => 'nullable|numeric',
                 'ttd_lebar' => 'nullable|numeric',
@@ -147,12 +143,6 @@ class SettingController extends Controller
                 'bg_login.image' => 'Kustom Background harus berupa berkas gambar',
                 'bg_login.mimes' => 'Kustom Background harus berekstensi (jpg, jpeg, png)',
                 'bg_login.max' => 'Kustom Background maksimal 1 MB.',
-                'logo_dinas.image' => 'Logo Dinas harus berupa berkas gambar',
-                'logo_dinas.mimes' => 'Logo Dinas harus berekstensi (jpg, jpeg, png)',
-                'logo_dinas.max' => 'Logo Dinas maksimal 1 MB.',
-                'kop_gambar.image' => 'Gambar Kop harus berupa berkas gambar',
-                'kop_gambar.mimes' => 'Gambar Kop harus berekstensi (jpg, jpeg, png)',
-                'kop_gambar.max' => 'Gambar Kop maksimal 2 MB.',
                 'ttd_kepsek.image' => 'File TTD Kepala Sekolah harus berupa berkas gambar',
                 'ttd_kepsek.mimes' => 'File TTD Kepala harus berekstensi (jpg, jpeg, png)',
                 'ttd_kepsek.max' => 'File TTD Kepala maksimal 1 MB.',
@@ -280,21 +270,6 @@ class SettingController extends Controller
                     'value' => '/storage/images/'.basename($bg_login),
                 ]
             );
-        }
-        // Kop Transkrip Nilai (per sekolah, tanpa semester): Logo Dinas (kiri kop otomatis) & Gambar Kop jadi.
-        foreach(['logo_dinas', 'kop_gambar'] as $kunci){
-            if($request->hasFile($kunci)){
-                $berkas = $request->file($kunci)->store('images', 'public');
-                Setting::updateOrCreate(
-                    [
-                        'key' => $kunci,
-                        'sekolah_id' => request()->sekolah_id,
-                    ],
-                    [
-                        'value' => '/storage/images/'.basename($berkas),
-                    ]
-                );
-            }
         }
         if($request->ttd_kepsek){
             $ttd_kepsek = $request->ttd_kepsek->store('images', 'public');
@@ -524,59 +499,6 @@ class SettingController extends Controller
             'ip' => request()->ip(),
         ]);
         return response()->json(app(AuthController::class)->loggedUser($target));
-    }
-    /**
-     * Satu password default untuk SEMUA akun PTK (guru/TU periode aktif, guru_id terisi) di sekolah admin.
-     * password, password_dapo & default_password diisi sama → kolom Password di /pengaturan/pengguna menampilkannya.
-     * Akun admin yang sedang memakai halaman ini tidak ikut diubah. Hash dibuat sekali lalu satu UPDATE.
-     */
-    public function password_ptk(){
-        $semester = Semester::find(request()->semester_id);
-        $admin = request()->user();
-        if(!$semester || !$admin->hasRole('admin', $semester->nama)){
-            return response()->json([
-                'color' => 'error',
-                'title' => 'Gagal!',
-                'text' => 'Hanya Administrator yang boleh mengubah password PTK.',
-            ], 403);
-        }
-        $validasi = validator(request()->all(), [
-            'password' => ['required', 'string', 'min:6', 'max:50', 'regex:/^\S+$/'],
-        ], [
-            'password.required' => 'Password default wajib diisi.',
-            'password.min' => 'Password default minimal 6 karakter.',
-            'password.max' => 'Password default maksimal 50 karakter.',
-            'password.regex' => 'Password default tidak boleh mengandung spasi.',
-        ]);
-        if($validasi->fails()){
-            return response()->json([
-                'color' => 'error',
-                'title' => 'Gagal!',
-                'text' => $validasi->errors()->first(),
-            ], 422);
-        }
-        $password = request()->password;
-        $jumlah = User::where('sekolah_id', $admin->sekolah_id)
-            ->whereNotNull('guru_id')
-            ->where('user_id', '<>', $admin->user_id)
-            ->whereHasRole(['guru', 'tu'], $semester->nama)
-            ->update([
-                'password' => bcrypt($password),
-                'password_dapo' => md5($password),
-                'default_password' => $password,
-            ]);
-        Log::info('Password default PTK diterapkan', [
-            'admin' => $admin->email,
-            'jumlah' => $jumlah,
-            'ip' => request()->ip(),
-        ]);
-        return response()->json([
-            'color' => $jumlah ? 'success' : 'warning',
-            'title' => $jumlah ? 'Berhasil!' : 'Tidak ada perubahan',
-            'text' => $jumlah
-                ? "Password default diterapkan ke {$jumlah} akun PTK."
-                : 'Tidak ada akun PTK di periode ini.',
-        ]);
     }
     public function detil_user(){
         $team = Team::where('name', request()->periode_aktif)->first();

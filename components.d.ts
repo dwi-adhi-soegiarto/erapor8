@@ -74,7 +74,6 @@ declare module 'vue' {
     TablePagination: typeof import('./resources/js/@core/components/TablePagination.vue')['default']
     ThemeSwitcher: typeof import('./resources/js/@core/components/ThemeSwitcher.vue')['default']
     TiptapEditor: typeof import('./resources/js/@core/components/TiptapEditor.vue')['default']
-    TranskripNilaiHalaman: typeof import('./resources/js/components/TranskripNilaiHalaman.vue')['default']
     TwoFactorAuthDialog: typeof import('./resources/js/components/dialogs/TwoFactorAuthDialog.vue')['default']
     UserInfoEditDialog: typeof import('./resources/js/components/dialogs/UserInfoEditDialog.vue')['default']
   }
