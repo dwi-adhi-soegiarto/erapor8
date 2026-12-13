@@ -340,61 +340,6 @@ const resetSetting = async (data, perSekolah = false, perTahun = false) => {
                     </VCardText>
                   </VCard>
                 </VCol>
-                <VCol cols="12" md="6">
-                  <VCard variant="outlined" class="h-100">
-                    <VCardText>
-                      <h6 class="text-h6 mb-1">Wali Kelas</h6>
-                      <p class="text-body-2 mb-2">
-                        Tanda tangan diunggah & diatur ukuran/posisinya oleh tiap wali kelas (menu Wali Kelas → Tanda
-                        Tangan).
-                      </p>
-                      <VSwitch v-model="form.ttd_walas_rapor" label="Tampilkan TTD Wali Kelas di Rapor" hide-details
-                        class="mb-2" />
-                      <VBtn size="small" variant="tonal" prepend-icon="tabler-list-details"
-                        :to="{ name: 'pengaturan-tanda-tangan-wali-kelas' }">
-                        Lihat Semua TTD Wali Kelas
-                      </VBtn>
-                    </VCardText>
-                  </VCard>
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VCard variant="outlined" class="h-100">
-                    <VCardText>
-                      <h6 class="text-h6 mb-1">Lembar Keterangan Pindah Sekolah</h6>
-                      <p class="text-body-2 mb-2">
-                        Kolom Kepala Sekolah di rapor pelengkap. Bila mati, kolom tetap berupa garis kosong untuk diisi
-                        tangan.
-                      </p>
-                      <VSwitch v-model="form.pindah_ttd_kepsek" label="Tampilkan Scan TTD Kepala Sekolah" hide-details
-                        class="mb-2" />
-                      <VSwitch v-model="form.pindah_nama_kepsek" label="Tampilkan Nama & NIP Kepala Sekolah" hide-details />
-                    </VCardText>
-                  </VCard>
-                </VCol>
-                <VCol cols="12">
-                  <VDivider class="mb-4" />
-                  <h5 class="text-h5 d-flex align-center gap-2 mb-1">
-                    <VIcon icon="tabler-id-badge-2" />Pas Foto di Cover
-                  </h5>
-                  <p class="text-body-2 mb-0">Ukuran &amp; letak kotak pas foto di halaman Identitas Peserta Didik.</p>
-                </VCol>
-                <VCol cols="12">
-                  <FotoCoverAtur v-model="form.foto_cover" v-model:tampil="form.foto_rapor"
-                    :batas="fotoCoverBatas" :bawaan="fotoCoverBawaan" :contoh="contohCover"
-                    @notif="n => { notif = n; isAlertDialogVisible = true }" />
-                </VCol>
-                <VCol cols="12">
-                  <VDivider class="mb-4" />
-                  <h5 class="text-h5 d-flex align-center gap-2 mb-1">
-                    <VIcon icon="tabler-file-certificate" />Pas Foto di Transkrip
-                  </h5>
-                  <p class="text-body-2 mb-0">Kotak pas foto di samping tanda tangan Transkrip Nilai.</p>
-                </VCol>
-                <VCol cols="12">
-                  <FotoCoverAtur v-model="form.transkrip_foto_atur" v-model:tampil="form.transkrip_foto" jenis="transkrip"
-                    :batas="fotoTranskripBatas" :bawaan="fotoTranskripBawaan" :contoh="contohCover"
-                    @notif="n => { notif = n; isAlertDialogVisible = true }" />
-                </VCol>
                 <VCol cols="12">
                   <VDivider class="my-2" />
                   <h4 class="text-h6 mt-2 mb-1">Pengaturan Login Google / belajar.id</h4>
