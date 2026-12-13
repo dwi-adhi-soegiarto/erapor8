@@ -66,6 +66,21 @@ export default [
         action: 'read',
         subject: 'Wali',
       },
+      {
+        // PDF transkrip Kelas X–XII siswa rombel wali kelas ini saja
+        title: 'Transkrip Nilai',
+        to: 'walas-transkrip-nilai',
+        icon: { icon: 'tabler-hand-finger-right' },
+        action: 'read',
+        subject: 'Wali',
+      },
+      {
+        title: 'Tanda Tangan',
+        to: 'walas-tanda-tangan',
+        icon: { icon: 'tabler-hand-finger-right' },
+        action: 'read',
+        subject: 'Wali',
+      },
     ],
   },
   {

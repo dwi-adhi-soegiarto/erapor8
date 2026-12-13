@@ -43,6 +43,7 @@ declare module 'vue-router/auto-routes' {
     'not-authorized': RouteRecordInfo<'not-authorized', '/not-authorized', Record<never, never>, Record<never, never>>,
     'pengaturan-backup-restore': RouteRecordInfo<'pengaturan-backup-restore', '/pengaturan/backup-restore', Record<never, never>, Record<never, never>>,
     'pengaturan-pengguna': RouteRecordInfo<'pengaturan-pengguna', '/pengaturan/pengguna', Record<never, never>, Record<never, never>>,
+    'pengaturan-tanda-tangan-wali-kelas': RouteRecordInfo<'pengaturan-tanda-tangan-wali-kelas', '/pengaturan/tanda-tangan-wali-kelas', Record<never, never>, Record<never, never>>,
     'pengaturan-umum': RouteRecordInfo<'pengaturan-umum', '/pengaturan/umum', Record<never, never>, Record<never, never>>,
     'pkl-ketidakhadiran': RouteRecordInfo<'pkl-ketidakhadiran', '/pkl/ketidakhadiran', Record<never, never>, Record<never, never>>,
     'pkl-nilai': RouteRecordInfo<'pkl-nilai', '/pkl/nilai', Record<never, never>, Record<never, never>>,
@@ -83,6 +84,8 @@ declare module 'vue-router/auto-routes' {
     'walas-kokurikuler': RouteRecordInfo<'walas-kokurikuler', '/walas/kokurikuler', Record<never, never>, Record<never, never>>,
     'walas-nilai-ekstrakurikuler': RouteRecordInfo<'walas-nilai-ekstrakurikuler', '/walas/nilai-ekstrakurikuler', Record<never, never>, Record<never, never>>,
     'walas-pkl': RouteRecordInfo<'walas-pkl', '/walas/pkl', Record<never, never>, Record<never, never>>,
+    'walas-tanda-tangan': RouteRecordInfo<'walas-tanda-tangan', '/walas/tanda-tangan', Record<never, never>, Record<never, never>>,
+    'walas-transkrip-nilai': RouteRecordInfo<'walas-transkrip-nilai', '/walas/transkrip-nilai', Record<never, never>, Record<never, never>>,
     'walas-unduh-legger': RouteRecordInfo<'walas-unduh-legger', '/walas/unduh-legger', Record<never, never>, Record<never, never>>,
     'walas-unduh-legger-matpil': RouteRecordInfo<'walas-unduh-legger-matpil', '/walas/unduh-legger-matpil', Record<never, never>, Record<never, never>>,
   }

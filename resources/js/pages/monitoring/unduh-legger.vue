@@ -92,16 +92,17 @@ const changeModeLegger = async (val) => {
     loading.value.body = false;
   }
 }
+const urut = ref("nama") // filter urutan tabel & Excel: nama | peringkat
 const unduhLegger = () => {
   if (form.value.rombongan_belajar_id) {
     if (form.value.mode_legger === 'akhir') {
       var url = `/downloads/leger-nilai-akhir/${form.value.rombongan_belajar_id}/${form.value.sekolah_id}/${form.value.semester_id}`
     } else if (form.value.merdeka || form.value.is_ppa) {
-      var url = `/downloads/leger-nilai-kurmer/${form.value.rombongan_belajar_id}/${form.value.sekolah_id}/${form.value.semester_id}`
+      var url = `/downloads/leger-nilai-kurmer/${form.value.rombongan_belajar_id}/${form.value.sekolah_id}/${form.value.semester_id}?urut=${urut.value}`
     } else {
       var url = `/downloads/leger-nilai-rapor/${form.value.rombongan_belajar_id}`
     }
-    window.open(url, '_blank').focus();
+    window.open(url, "_blank").focus();
   }
 }
 const unduhSemuaLegger = () => {
@@ -242,97 +243,8 @@ const getRasio = (rasio) => {
       <LeggerAkhirTable :data="arrayData.legger_akhir" />
     </template>
     <template v-else>
-      <VTable class="text-no-wrap" v-if="arrayData.siswa.length">
-        <thead>
-          <template v-if="form.merdeka || form.is_ppa">
-            <tr>
-              <th class="text-center">Peserta Didik</th>
-              <template v-for="(pembelajaran, index) in arrayData.pembelajaran">
-                <th class="text-center">{{ pembelajaran.nama_mata_pelajaran }}</th>
-              </template>
-              <th class="text-center align-middle" rowspan="3">S</th>
-              <th class="text-center align-middle" rowspan="3">I</th>
-              <th class="text-center align-middle" rowspan="3">A</th>
-            </tr>
-          </template>
-          <template v-else>
-            <th class="text-center">Peserta Didik</th>
-            <template v-for="(pembelajaran, index) in arrayData.pembelajaran">
-              <th class="text-center" rowspan="3">{{ pembelajaran.nama_mata_pelajaran }}</th>
-            </template>
-            <th class="text-center align-middle" rowspan="3">S</th>
-            <th class="text-center align-middle" rowspan="3">I</th>
-            <th class="text-center align-middle" rowspan="3">A</th>
-            <tr>
-              <template v-for="(pembelajaran, index) in arrayData.pembelajaran">
-                <th class="text-center">P</th>
-                <th class="text-center">K</th>
-                <th class="text-center">R</th>
-              </template>
-            </tr>
-          </template>
-        </thead>
-        <tbody>
-          <tr v-for="item in arrayData.siswa">
-            <td>
-              <ProfileSiswa :item="item" />
-            </td>
-            <template v-if="form.merdeka">
-              <template v-for="(pembelajaran, index) in arrayData.pembelajaran">
-                <template v-if="pembelajaran.rombongan_belajar.jenis_rombel == '1'">
-                  <td class="text-center">
-                    {{ getNilai(pembelajaran.all_nilai_akhir_kurmer, item.anggota_rombel.anggota_rombel_id) }}
-                  </td>
-                </template>
-                <template v-else>
-                  <td class="text-center">{{ getNilaiPilihan(pembelajaran.all_nilai_akhir_kurmer, item.anggota_pilihan)
-                  }}
-                  </td>
-                </template>
-              </template>
-            </template>
-            <template v-else>
-              <template v-for="(pembelajaran, index) in data_pembelajaran">
-                <template v-if="pembelajaran.rombongan_belajar.jenis_rombel == '1'">
-                  <template v-if="is_ppa">
-                    <td class="text-center">
-                      {{ getNilai(pembelajaran.all_nilai_akhir_pengetahuan, item.anggota_rombel.anggota_rombel_id) }}
-                    </td>
-                  </template>
-                  <template v-else>
-                    <td class="text-center">
-                      {{ getNilai(pembelajaran.all_nilai_akhir_pengetahuan, item.anggota_rombel.anggota_rombel_id) }}
-                    </td>
-                    <td class="text-center">
-                      {{ getNilai(pembelajaran.all_nilai_akhir_keterampilan, item.anggota_rombel.anggota_rombel_id) }}
-                    </td>
-                    <td class="text-center">
-                      {{ getRerata(getNilai(pembelajaran.all_nilai_akhir_pengetahuan,
-                        item.anggota_rombel.anggota_rombel_id), getNilai(pembelajaran.all_nilai_akhir_keterampilan,
-                          item.anggota_rombel.anggota_rombel_id), getRasio(pembelajaran.rasio_p),
-                        getRasio(pembelajaran.rasio_k)) }}
-                    </td>
-                  </template>
-                </template>
-                <template v-else>
-                  <td class="text-center">{{ getNilaiPilihan(pembelajaran.all_nilai_akhir_kurmer, item.anggota_pilihan)
-                  }}
-                  </td>
-                </template>
-              </template>
-            </template>
-            <td class="text-center">
-              {{ item.anggota_rombel.absensi?.sakit ?? '-' }}
-            </td>
-            <td class="text-center">
-              {{ item.anggota_rombel.absensi?.izin ?? '-' }}
-            </td>
-            <td class="text-center">
-              {{ item.anggota_rombel.absensi?.alpa ?? '-' }}
-            </td>
-          </tr>
-        </tbody>
-      </VTable>
+      <LeggerTabel v-if="arrayData.siswa.length" :siswa="arrayData.siswa" :pembelajaran="arrayData.pembelajaran"
+        :merdeka="!!form.merdeka" :is-ppa="!!form.is_ppa" v-model:urut="urut" />
     </template>
   </VCard>
 </template>

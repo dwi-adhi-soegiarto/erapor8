@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\PasswordBawaan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
@@ -399,6 +400,7 @@ class AuthController extends Controller
                 User::ensureDefaultPasswordColumn();
                 $user->password = bcrypt(request()->password);
                 $user->is_default_password = false;
+                PasswordBawaan::ingat($user->password, $user->default_password, request()->password === $user->default_password);
             }
             if(request()->photo){
                 $photo = request()->photo->store('profile-photos', 'public');

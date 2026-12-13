@@ -21,8 +21,6 @@ use App\Exports\LeggerNilaiBulkExport;
 use App\Exports\LeggerAkhirExport;
 use App\Exports\LeggerAkhirBulkExport;
 use Maatwebsite\Excel\Facades\Excel;
-use Rap2hpoutre\FastExcel\FastExcel;
-use Hash;
 
 class DownloadController extends Controller
 {
@@ -189,6 +187,7 @@ class DownloadController extends Controller
 			'merdeka' => $merdeka,
 			'sekolah_id' => request()->route('sekolah_id'),
 			'semester_id' => request()->route('semester_id'),
+			'urut' => request()->query('urut') === 'peringkat' ? 'peringkat' : 'nama', // urutan baris: nama (bawaan) | peringkat
 		])->download($nama_file);
     }
 	public function unduh_leger_nilai_bulk_semua($sekolah_id, $semester_id){

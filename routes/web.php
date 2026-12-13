@@ -16,9 +16,7 @@ Route::group(['prefix' => 'downloads'], function () {
     Route::get('/leger-nilai-akhir-bulk/{sekolah_id}/{semester_id}', [DownloadController::class, 'unduh_leger_nilai_akhir_bulk'])->name('unduh-leger-nilai-akhir-bulk');
 
     Route::get('/pengguna/{data}/{sekolah_id}/{semester_id}', [DownloadController::class, 'pengguna'])->name('unduh-pengguna');
-    Route::get('/backup/{folder}/{filename}', function ($folder, $filename) {
-        return Storage::disk('local')->download($folder.'/'.$filename);
-    });
+    // /backup/{folder}/{filename} DIHAPUS: berkas backup database bisa diunduh tanpa login. Gantinya api/setting/unduh-backup (Admin).
 });
 Route::group(['prefix' => 'cetak'], function () {
     Route::get('/sertifikat/{anggota_rombel_id}/{rencana_ukk_id}', [CetakController::class, 'sertifikat'])->name('sertifikat');

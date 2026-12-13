@@ -13,7 +13,7 @@ class IdentitasPesertaDidikTtdSpacerTest extends TestCase
         $this->assertNotFalse($blade);
 
         $matched = preg_match(
-            '/@if\s*\(get_setting\(\'ttd_kepsek\',.*?\)\s*(.*?)\s*@else\s*(.*?)\s*@endif/s',
+            '/@if\s*\([^\n]*get_setting\(\'ttd_kepsek\',.*?\)\s*(.*?)\s*@else\s*(.*?)\s*@endif/s',
             $blade,
             $matches
         );

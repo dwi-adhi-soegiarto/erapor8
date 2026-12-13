@@ -17,6 +17,7 @@ use App\Http\Controllers\ProjekController;
 use App\Http\Controllers\WalasController;
 use App\Http\Controllers\PklController;
 use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\TtdGuruController;
 
 Route::group(['prefix' => 'auth'], function () {
     Route::get('semester', [AuthController::class, 'semester']);
@@ -72,6 +73,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('update-akses', [SettingController::class, 'update_akses']);
         Route::post('generate-pengguna', [SettingController::class, 'generate_pengguna']);
         Route::post('login-sebagai', [SettingController::class, 'login_sebagai']);
+        Route::get('unduh-pengguna', [SettingController::class, 'unduh_pengguna']);
+        Route::post('foto-cover', [SettingController::class, 'foto_cover']);
         Route::post('reset-setting', [SettingController::class, 'reset_setting']);
         Route::get('/unduhan', [SettingController::class, 'unduhan']);
         Route::get('/changelog', [SettingController::class, 'changelog']);
@@ -187,6 +190,15 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/', [PklController::class, 'index']);
         Route::post('/get-data', [PklController::class, 'get_data']);
         Route::post('/save', [PklController::class, 'save']);
+    });
+    // Tanda tangan wali kelas di rapor (guru sendiri / Admin semua wali kelas)
+    Route::group(['prefix' => 'ttd-guru'], function () {
+        Route::get('/', [TtdGuruController::class, 'index']);
+        Route::get('/semua', [TtdGuruController::class, 'semua']);
+        Route::get('/pratinjau', [TtdGuruController::class, 'pratinjau']);
+        Route::post('/unggah', [TtdGuruController::class, 'unggah']);
+        Route::post('/setelan', [TtdGuruController::class, 'setelan']);
+        Route::post('/hapus', [TtdGuruController::class, 'hapus']);
     });
     Route::group(['prefix' => 'monitoring'], function () {
         Route::get('/', [MonitoringController::class, 'index']);
