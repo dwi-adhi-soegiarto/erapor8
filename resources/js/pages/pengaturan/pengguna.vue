@@ -411,7 +411,7 @@ const masukSebagai = async () => {
           {{ labelUnduh }}
         </VBtn>
         <VBtn prepend-icon="tabler-bolt" variant="tonal" @click="generateUserDialog = true">
-          Generate Akun {{ namaJenis }}
+          Atur Ulang Akun {{ namaJenis }}
         </VBtn>
         <span v-if="tab === 'pd'" class="text-caption text-medium-emphasis">
           {{ namaRombel ? `Berkas hanya berisi rombel ${namaRombel}.` : 'Satu berkas, satu sheet per rombel. Pilih rombel untuk berkas yang lebih kecil.' }}
@@ -420,7 +420,7 @@ const masukSebagai = async () => {
       <VCardText v-if="tab === 'pd' && belumBerakun > 0" class="pt-0">
         <VAlert type="warning" variant="tonal" density="compact">
           <strong>{{ belumBerakun }}</strong> dari {{ ringkasan.pd_aktif }} siswa aktif belum punya akun — klik
-          <strong>Generate Akun Peserta Didik</strong>. Di Excel mereka ditandai "Belum punya akun".
+          <strong>Atur Ulang Akun Peserta Didik</strong>. Di Excel mereka ditandai "Belum punya akun".
         </VAlert>
       </VCardText>
       <VDivider />
@@ -443,9 +443,6 @@ const masukSebagai = async () => {
             clearable clear-icon="tabler-x" style="inline-size: 15rem;" item-title="display_name" item-value="name" />
           <AppAutocomplete v-else v-model="options.rombel" placeholder="Semua Rombel" :items="daftarRombel" clearable
             clear-icon="tabler-x" style="inline-size: 15rem;" no-data-text="Rombel tidak ditemukan" />
-          <VBtn prepend-icon="tabler-bolt" @click="generateUser('new')">
-            Atur Ulang
-          </VBtn>
         </div>
       </VCardText>
       <VDivider />
@@ -627,7 +624,7 @@ const masukSebagai = async () => {
             style=" block-size: 88px;inline-size: 88px; pointer-events: none;">
             <VIcon icon="tabler-bolt" size="40" />
           </VBtn>
-          <h6 class="text-lg font-weight-medium">Generate Akun {{ namaJenis }}?</h6>
+          <h6 class="text-lg font-weight-medium">Atur Ulang Akun {{ namaJenis }}?</h6>
           <p v-if="tab === 'pd'" class="mb-0">
             Membuat akun untuk siswa aktif yang belum punya akun dan memberi hak akses tahun pelajaran
             {{ $semester.nama }}. Akun yang sudah ada tidak diubah.
@@ -639,7 +636,7 @@ const masukSebagai = async () => {
         </VCardText>
         <VCardText class="d-flex align-center justify-center gap-2">
           <VBtn variant="elevated" color="primary" :loading="loading" :disabled="loading" @click="confirmGenerate">
-            Generate
+            Atur Ulang
           </VBtn>
           <VBtn color="secondary" variant="tonal" :disabled="loading" @click="generateUserDialog = false">
             Batal
