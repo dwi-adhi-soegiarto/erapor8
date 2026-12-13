@@ -106,6 +106,8 @@ try {
         }
 
         $php = Resolve-PhpBinary
+        Write-Host "[INFO] Membuat backup database sebelum app:update..."
+        Invoke-CheckedCommand -FilePath $php -ArgumentList @('artisan', 'backup:run', '--only-db', '--disable-notifications') -WorkingDirectory $RepoPath
         Invoke-CheckedCommand -FilePath $php -ArgumentList @('artisan', 'app:update') -WorkingDirectory $RepoPath
     }
 

@@ -15,7 +15,8 @@ class PekerjaanSeeder extends Seeder
      */
     public function run()
     {
-        DB::table('ref.pekerjaan')->truncate();
+        // DILARANG truncate() pada ref.pekerjaan: di PostgreSQL Laravel mengompilasi truncate() menjadi
+        // TRUNCATE ... CASCADE yang menghapus peserta_didik, anggota_rombel, nilai, dan users.
 		$json = File::get('database/data/pekerjaan.json');
 		$data = json_decode($json);
         foreach($data as $obj){
