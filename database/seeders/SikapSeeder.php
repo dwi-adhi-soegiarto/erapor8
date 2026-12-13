@@ -155,18 +155,26 @@ class SikapSeeder extends Seeder
 				),
 			),
 		);
-		DB::table('ref.sikap')->truncate();
 		foreach($insert_sikap as $sikap){
-			$induk = Sikap::create([
-				'butir_sikap'	=> $sikap['butir_sikap'],
-				'last_sync'		=> $sikap['last_sync'],
-			]);
+			$induk = Sikap::firstOrCreate(
+				[
+					'sikap_induk'	=> null,
+					'butir_sikap'	=> $sikap['butir_sikap'],
+				],
+				[
+					'last_sync'		=> $sikap['last_sync'],
+				]
+			);
 			foreach($sikap['sub_sikap'] as $sub_sikap){
-				Sikap::create([
-					'sikap_induk'	=> $induk->sikap_id,
-					'butir_sikap'	=> $sub_sikap['butir_sikap'],
-					'last_sync'		=> $sub_sikap['last_sync'],
-				]);
+				Sikap::firstOrCreate(
+					[
+						'sikap_induk'	=> $induk->sikap_id,
+						'butir_sikap'	=> $sub_sikap['butir_sikap'],
+					],
+					[
+						'last_sync'		=> $sub_sikap['last_sync'],
+					]
+				);
 			}
 		}
     }

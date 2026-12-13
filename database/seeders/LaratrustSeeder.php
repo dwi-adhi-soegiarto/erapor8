@@ -16,8 +16,6 @@ class LaratrustSeeder extends Seeder
      */
     public function run()
     {
-        $this->truncateLaratrustTables();
-
         $config = Config::get('laratrust_seeder.roles_structure');
 
         if ($config === null) {
@@ -75,29 +73,12 @@ class LaratrustSeeder extends Seeder
     }
 
     /**
-     * Truncates all the laratrust tables and the users table
+     * Truncate dinonaktifkan karena PostgreSQL mengkompilasi truncate() menjadi TRUNCATE ... CASCADE.
      *
      * @return  void
      */
     public function truncateLaratrustTables()
     {
-        $this->command->info('Truncating User, Role and Permission tables');
-        Schema::disableForeignKeyConstraints();
-
-        DB::table('permission_role')->truncate();
-        DB::table('permission_user')->truncate();
-        DB::table('role_user')->truncate();
-
-        if (Config::get('laratrust_seeder.truncate_tables')) {
-            DB::table('roles')->truncate();
-            DB::table('permissions')->truncate();
-            
-            if (Config::get('laratrust_seeder.create_users')) {
-                $usersTable = (new \App\Models\User)->getTable();
-                DB::table($usersTable)->truncate();
-            }
-        }
-
-        Schema::enableForeignKeyConstraints();
+        // Sengaja dikosongkan untuk mencegah penghapusan tabel users/roles/permissions secara cascade.
     }
 }

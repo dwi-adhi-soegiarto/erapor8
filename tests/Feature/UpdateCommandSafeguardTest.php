@@ -59,4 +59,60 @@ class UpdateCommandSafeguardTest extends TestCase
             );
         }
     }
+
+    public function test_no_seeder_in_database_uses_truncate(): void
+    {
+        $files = glob(database_path('seeders/*.php')) ?: [];
+        $this->assertNotEmpty($files);
+
+        $offenders = [];
+        foreach ($files as $file) {
+            $source = file_get_contents($file);
+            $this->assertNotFalse($source);
+            $uncommented = preg_replace('/\/\*[\s\S]*?\*\//', '', $source);
+            $uncommented = preg_replace('/\/\/.*$/m', '', $uncommented);
+
+            if (preg_match('/->\s*truncate\s*\(|\bTRUNCATE\b/i', $uncommented)) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'Seeder berikut masih memakai truncate() (berbahaya di PostgreSQL karena TRUNCATE ... CASCADE): ' . implode(', ', $offenders)
+        );
+    }
+
+    public function test_no_artisan_command_calls_destructive_database_commands(): void
+    {
+        $files = glob(app_path('Console/Commands/*.php')) ?: [];
+        $this->assertNotEmpty($files);
+
+        $offenders = [];
+        foreach ($files as $file) {
+            $source = file_get_contents($file);
+            $this->assertNotFalse($source);
+            $uncommented = preg_replace('/\/\*[\s\S]*?\*\//', '', $source);
+            $uncommented = preg_replace('/\/\/.*$/m', '', $uncommented);
+
+            if (preg_match('/\b(migrate:fresh|migrate:refresh|migrate:reset|db:wipe)\b/i', $uncommented)) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame([], $offenders, 'Command berikut memanggil perintah DB destruktif.');
+    }
+
+    public function test_app_service_provider_prohibits_destructive_commands_in_production(): void
+    {
+        $source = file_get_contents(app_path('Providers/AppServiceProvider.php'));
+        $this->assertNotFalse($source);
+
+        $this->assertMatchesRegularExpression(
+            '/DB::prohibitDestructiveCommands\s*\(\s*\$this->app->isProduction\(\)\s*\)/',
+            $source,
+            'AppServiceProvider::boot() harus memanggil DB::prohibitDestructiveCommands($this->app->isProduction()).'
+        );
+    }
 }

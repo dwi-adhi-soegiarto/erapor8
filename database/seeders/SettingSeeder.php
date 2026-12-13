@@ -17,9 +17,8 @@ class SettingSeeder extends Seeder
 			array('key' => 'app_version', 'value' => '8.0.1'),
 			array('key' => 'db_version', 'value' => '6.0.6'),
 		);
-		DB::table('settings')->truncate();
 		foreach($all_data as $data){
-			DB::table('settings')->insert($data);
+			DB::table('settings')->insertOrIgnore($data);
 		}
     }
 }
