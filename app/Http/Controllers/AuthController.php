@@ -88,6 +88,12 @@ class AuthController extends Controller
         $login = trim((string) request()->input('email'));
         $pakaiEmail = filter_var($login, FILTER_VALIDATE_EMAIL) !== false;
         $field = $pakaiEmail ? 'email' : (User::where('nisn', $login)->exists() ? 'nisn' : 'nuptk');
+        if ($pakaiEmail) {
+            $matchedEmail = User::whereRaw('LOWER(email) = ?', [mb_strtolower($login)])->value('email');
+            if ($matchedEmail !== null) {
+                $login = $matchedEmail;
+            }
+        }
         request()->merge(['email' => $login]);
         $request->validate(
             [
