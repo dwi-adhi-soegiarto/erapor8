@@ -79,14 +79,8 @@ class Version extends Command
         }
     }
     private function prosesUpdate(){
-        $token = config('app.github_token');
-        $this->info('Silahkan tunggu, sedang proses update aplikasi....');
-        //exec("git clean -df");
-        exec("git stash");
-        exec("git config --global --add safe.directory C:/eRaporSMK/dataweb");
-        exec("git pull origin main");
-        //exec("git pull https://eraporsmk:$token@github.com/eraporsmk/erapor8.git main");
-        exec("composer update");
-        $this->call('app:update');
+        $this->error('Update otomatis via "git pull origin main" dinonaktifkan pada branch custom.');
+        $this->warn('Gunakan scripts/sync-upstream.ps1 (atau C:\eRaporSMK\custom-tools\sync-upstream.ps1) agar fitur custom tidak tertimpa.');
+        return self::FAILURE;
     }
 }
