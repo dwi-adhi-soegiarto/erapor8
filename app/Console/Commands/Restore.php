@@ -3,9 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Services\BackupArchiveService;
+use App\Services\PostgresRestoreService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Storage;
 
 class Restore extends Command
 {
@@ -21,13 +20,15 @@ class Restore extends Command
      *
      * @var string
      */
-    protected $description = 'Restore database backup with archive validation and pre-restore safety net';
+    protected $description = 'Restore database backup with archive validation, strict ON_ERROR_STOP, and auto-rollback';
 
     /**
      * Execute the console command.
      */
-    public function handle(BackupArchiveService $backupArchiveService): int
-    {
+    public function handle(
+        BackupArchiveService $backupArchiveService,
+        PostgresRestoreService $postgresRestoreService
+    ): int {
         $folder = strtolower(str_replace(' ', '-', config('app.name')));
         $backupDir = storage_path('app/private/' . $folder);
         $targetZip = $backupArchiveService->findLatestBackupZip($backupDir);
@@ -37,48 +38,18 @@ class Restore extends Command
             return self::FAILURE;
         }
 
-        $validation = $backupArchiveService->validateZip($targetZip);
-        if (!$validation['valid']) {
-            $this->error($validation['message']);
-            $this->error("Restore dibatalkan untuk mencegah kehilangan data. Berkas: {$targetZip}");
+        $result = $postgresRestoreService->restoreFromZip(
+            $targetZip,
+            fn (string $msg) => $this->info($msg),
+            true
+        );
+
+        if (!$result['success']) {
+            $this->error($result['message']);
             return self::FAILURE;
         }
 
-        Storage::deleteDirectory('app/backup-temp');
-        $safetyFilename = 'safety-pre-restore-' . date('Y-m-d-H-i-s') . '.zip';
-        $this->info('Membuat backup darurat sementara sebelum restore...');
-        $safetyExit = $this->call('backup:run', [
-            '--only-db' => true,
-            '--disable-notifications' => true,
-            '--filename' => $safetyFilename,
-        ]);
-
-        $safetyPath = $backupDir . DIRECTORY_SEPARATOR . $safetyFilename;
-        if ($safetyExit !== 0) {
-            $this->warn('Backup darurat gagal dibuat, namun berkas target valid. Melanjutkan proses restore...');
-        }
-
-        $backupOption = $folder . '/' . basename($targetZip);
-        $restoreExit = $this->call('backup:restore', [
-            '--backup' => $backupOption,
-            '--no-interaction' => true,
-            '--reset' => true,
-        ]);
-
-        if ($restoreExit !== 0) {
-            $this->error('Proses backup:restore gagal!');
-            if (is_file($safetyPath)) {
-                $this->warn("Backup darurat sebelum restore tetap disimpan di: {$safetyPath}");
-            }
-            return self::FAILURE;
-        }
-
-        $this->call('app:update');
-
-        if (is_file($safetyPath)) {
-            File::delete($safetyPath);
-        }
-
+        $this->info($result['message']);
         return self::SUCCESS;
     }
 }

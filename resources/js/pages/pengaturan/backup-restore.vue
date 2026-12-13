@@ -115,6 +115,44 @@ const unduhBackup = async (file) => {
     loadingUnduh.value[file] = false
   }
 }
+const loadingRestore = ref([])
+const fileToRestore = ref()
+const isRestoreConfirmVisible = ref(false)
+const restoreBackup = (file) => {
+  fileToRestore.value = file
+  isRestoreConfirmVisible.value = true
+}
+const confirmRestore = async () => {
+  if (!fileToRestore.value) return
+  const target = fileToRestore.value
+  loadingRestore.value[target] = true
+  try {
+    const res = await $api('/setting/proses-restore', {
+      method: 'POST',
+      body: {
+        zip_file: target,
+        semester_id: $semester.semester_id,
+      },
+    })
+    notif.value = {
+      color: res?.color ?? 'success',
+      title: res?.title ?? 'Berhasil!',
+      text: res?.text ?? 'Database berhasil di-restore.',
+    }
+  } catch (error) {
+    notif.value = {
+      color: error?.data?.color ?? 'error',
+      title: error?.data?.title ?? 'Gagal!',
+      text: error?.data?.text ?? 'Proses restore database gagal.',
+    }
+  } finally {
+    loadingRestore.value[target] = false
+    isRestoreConfirmVisible.value = false
+    isNotifVisible.value = true
+    isConfirmDialogVisible.value = true
+    await fetchData()
+  }
+}
 const fileToDelete = ref()
 const hapusFile = async (file) => {
   fileToDelete.value = file
@@ -193,6 +231,11 @@ const confirmClose = async () => {
                 <td>{{ item.fileDate }}</td>
                 <td>{{ item.fileSize }} MB</td>
                 <td class="text-center">
+                  <VBtn size="small" color="warning" class="me-2" :loading="loadingRestore[item.fileName]"
+                    :disabled="loadingRestore[item.fileName]" @click="restoreBackup(item.fileName)">
+                    <VIcon start icon="tabler-restore" />
+                    Restore
+                  </VBtn>
                   <VBtn size="small" color="success" class="me-2" :loading="loadingUnduh[item.fileName]"
                     :disabled="loadingUnduh[item.fileName]" @click="unduhBackup(item.fileName)">
                     <VIcon start icon="tabler-download" />
@@ -259,5 +302,9 @@ const confirmClose = async () => {
       confirmation-question="Apakah Anda yakin?" confirmation-text="Tindakan ini tidak dapat dikembalikan!"
       :confirm-color="notif.color" :confirm-title="notif.title" :confirm-msg="notif.text" @confirm="confirmDialog"
       @close="confirmClose" />
+    <ConfirmDialog v-model:isDialogVisible="isRestoreConfirmVisible"
+      confirmation-question="Restore database dari berkas ini?"
+      confirmation-text="Database saat ini akan diganti dengan isi berkas backup. Backup darurat pra-restore dibuat otomatis dan rollback dilakukan bila gagal."
+      confirm-color="warning" @confirm="confirmRestore" />
   </section>
 </template>

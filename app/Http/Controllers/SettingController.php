@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use App\Services\BackupArchiveService;
+use App\Services\PostgresRestoreService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use App\Models\Role;
@@ -1083,12 +1084,27 @@ class SettingController extends Controller
         }
         $file = request()->zip_file->store($this->folder, 'local');
     }
-    public function proses_restore($file){
-        $options = [
-            '--backup' => $file,
-            '--quiet' => true,
-        ];
-        Artisan::call('backup:restore', $options);
+    public function proses_restore(Request $request, PostgresRestoreService $restoreService){
+        if($tolak = $this->bukanAdminBackup()){
+            return $tolak;
+        }
+        $path = $this->berkasBackup($request->zip_file);
+        if(!$path){
+            return response()->json([
+                'success' => false,
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Berkas backup tidak ditemukan atau tidak valid.',
+            ], 404);
+        }
+        @set_time_limit(0);
+        $result = $restoreService->restoreFromZip(Storage::disk('local')->path($path), null, true);
+        return response()->json([
+            'success' => $result['success'],
+            'color' => $result['success'] ? 'success' : 'error',
+            'title' => $result['success'] ? 'Berhasil!' : 'Gagal!',
+            'text' => $result['message'],
+        ], $result['success'] ? 200 : 422);
     }
     /**
      * Berkas backup database berisi SELURUH data sekolah (termasuk hash password). Semua jalur backup kini hanya
@@ -1097,8 +1113,12 @@ class SettingController extends Controller
      */
     private function bukanAdminBackup()
     {
-        $semester = Semester::find(request()->semester_id) ?? Semester::where('periode_aktif', 1)->first();
-        if(!$semester || !request()->user()?->hasRole('admin', $semester->nama)){
+        try {
+            $semester = Semester::find(request()->semester_id) ?? Semester::where('periode_aktif', 1)->first();
+            if(!$semester || !request()->user()?->hasRole('admin', $semester->nama)){
+                return response()->json(['color' => 'error', 'title' => 'Gagal!', 'text' => 'Hanya Administrator yang boleh mengelola backup database.'], 403);
+            }
+        } catch (\Throwable $e) {
             return response()->json(['color' => 'error', 'title' => 'Gagal!', 'text' => 'Hanya Administrator yang boleh mengelola backup database.'], 403);
         }
         return null;
