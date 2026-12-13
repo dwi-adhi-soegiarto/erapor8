@@ -413,9 +413,6 @@ const masukSebagai = async () => {
         <VBtn prepend-icon="tabler-bolt" variant="tonal" @click="generateUserDialog = true">
           Generate Akun {{ namaJenis }}
         </VBtn>
-        <VBtn v-if="tab === 'ptk'" prepend-icon="tabler-key" variant="tonal" color="warning" @click="bukaPasswordPtk">
-          Password Default PTK
-        </VBtn>
         <span v-if="tab === 'pd'" class="text-caption text-medium-emphasis">
           {{ namaRombel ? `Berkas hanya berisi rombel ${namaRombel}.` : 'Satu berkas, satu sheet per rombel. Pilih rombel untuk berkas yang lebih kecil.' }}
         </span>
