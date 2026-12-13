@@ -254,9 +254,10 @@ class SocialAuthController extends Controller
             ->map(function (User $user) use ($team) {
                 $roles = [];
                 if ($team) {
-                    $roles = $user->rolesTeams()
+                    $roles = $user->roles()
                         ->wherePivot('team_id', $team->id)
                         ->pluck('display_name')
+                        ->unique()
                         ->values()
                         ->all();
                 }

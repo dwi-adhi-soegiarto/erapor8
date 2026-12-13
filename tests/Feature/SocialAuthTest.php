@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Role;
 use App\Models\Sekolah;
 use App\Models\Semester;
 use App\Models\Setting;
+use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -391,5 +393,57 @@ class SocialAuthTest extends TestCase
 
         // Profile photo VImg must constrain height/max-height so tall portrait photos do not push content down
         $this->assertMatchesRegularExpression('/<VImg\b[^>]*\b(?:max-height|height)=["\']?\d+/', $content);
+    }
+
+    public function test_google_accounts_returns_role_display_names_instead_of_semester_team_names(): void
+    {
+        $sekolah = Sekolah::first();
+        $semester = Semester::where('periode_aktif', 1)->first();
+        $team = Team::firstOrCreate(
+            ['name' => $semester->nama],
+            ['display_name' => $semester->nama, 'description' => $semester->nama]
+        );
+
+        $adminRole = Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+        $guruRole = Role::firstOrCreate(['name' => 'guru'], ['display_name' => 'Guru']);
+        $walasRole = Role::firstOrCreate(['name' => 'walas'], ['display_name' => 'Wali Kelas']);
+
+        $userA = User::create([
+            'name' => 'Akun Satu Role',
+            'email' => 'satu.role@smk.sch.id',
+            'password' => Hash::make('secret123'),
+            'sekolah_id' => $sekolah?->sekolah_id,
+            'last_sync' => now(),
+        ]);
+        $userA->addRole($adminRole, $team);
+
+        $userB = User::create([
+            'name' => 'Akun Dua Role',
+            'email' => 'dua.role@msn.com',
+            'password' => Hash::make('secret123'),
+            'sekolah_id' => $sekolah?->sekolah_id,
+            'last_sync' => now(),
+        ]);
+        $userB->addRole($guruRole, $team);
+        $userB->addRole($walasRole, $team);
+
+        $token = Str::random(64);
+        Cache::put("oauth_select:{$token}", [
+            'user_ids' => [$userA->user_id, $userB->user_id],
+            'semester_id' => $semester->semester_id,
+        ], now()->addSeconds(120));
+
+        $res = $this->postJson('/api/auth/google/accounts', ['token' => $token]);
+        $res->assertStatus(200);
+
+        $accounts = collect($res->json('accounts'))->keyBy('user_id');
+
+        $this->assertEquals([$adminRole->display_name], $accounts[$userA->user_id]['roles']);
+        $this->assertEqualsCanonicalizing(
+            [$guruRole->display_name, $walasRole->display_name],
+            $accounts[$userB->user_id]['roles']
+        );
+        $this->assertNotContains($semester->nama, $accounts[$userA->user_id]['roles']);
+        $this->assertNotContains($semester->nama, $accounts[$userB->user_id]['roles']);
     }
 }
