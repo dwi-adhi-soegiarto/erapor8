@@ -53,8 +53,11 @@ class Update extends Command
                 }
             }
         }
-        TahunAjaran::whereIn('tahun_ajaran_id', ['2025', '2024', '2023', '2022'])->update(['periode_aktif' => 1]);
-        TahunAjaran::whereNotIn('tahun_ajaran_id', ['2025', '2024', '2023', '2022'])->update(['periode_aktif' => 0]);
+        $currentYear = (int) now()->year;
+        $activeStartYear = max(2022, $currentYear - 4);
+        $activeYears = array_map('strval', range($activeStartYear, $currentYear));
+        TahunAjaran::whereIn('tahun_ajaran_id', $activeYears)->update(['periode_aktif' => 1]);
+        TahunAjaran::whereNotIn('tahun_ajaran_id', $activeYears)->update(['periode_aktif' => 0]);
         Semester::where('semester_id', '<>', '20251')->update(['periode_aktif' => 0]);
         Semester::where('semester_id', '20251')->update(['periode_aktif' => 1]);
         $version = File::get(base_path().'/app_version.txt');

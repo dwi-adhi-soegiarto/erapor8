@@ -25,8 +25,6 @@ export default [
   ...walas,
   ...pkl,
   ...wakakur,
-  bagian('Rapor'),
-  ...raporAdmin,
   bagian('Sistem'),
   ...settings,
   bagian('Akun', 'Web'),
