@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use App\Services\BackupArchiveService;
+use App\Services\BackupScheduleService;
 use App\Services\PostgresRestoreService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -65,6 +66,7 @@ class SettingController extends Controller
                 'files' => $array,
                 'path' => base_path(),
                 'folder' => $this->folder,
+                'schedule' => app(BackupScheduleService::class)->getStatus(),
                 'db' => [
                     'driver' => config('database.default'),
                     'host' => config('database.connections.'.config('database.default').'.host'),
@@ -739,6 +741,10 @@ class SettingController extends Controller
     }
     private function generate_ptk(){
         $this->ensureDefaultPasswordColumnIfAvailable();
+        $periode = trim((string) request()->periode_aktif);
+        if ($periode !== '') {
+            Team::firstOrCreate(['name' => $periode], ['display_name' => $periode]);
+        }
         $insert = 0;
         $data = Ptk::where(function($query){
             $query->whereDoesntHave('ptk_keluar', function($query){
@@ -1062,6 +1068,28 @@ class SettingController extends Controller
                 'exitCode' => 1,
             ]);
         }
+    }
+    /** POST api/setting/backup-schedule — aktifkan/ubah/matikan jadwal backup harian Windows (Admin). */
+    public function backup_schedule(Request $request, BackupScheduleService $backupScheduleService){
+        if($tolak = $this->bukanAdminBackup()){
+            return $tolak;
+        }
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'time' => ['required', 'date_format:H:i'],
+            'retention' => ['required', 'integer', 'min:1', 'max:365'],
+        ]);
+        $result = $backupScheduleService->updateSchedule(
+            (bool) $validated['enabled'],
+            (string) $validated['time'],
+            (int) $validated['retention'],
+        );
+        return response()->json([
+            'color' => $result['ok'] ? 'success' : 'error',
+            'title' => $result['ok'] ? 'Berhasil!' : 'Gagal!',
+            'text' => $result['message'],
+            'schedule' => $result['schedule'],
+        ], $result['ok'] ? 200 : 422);
     }
     public function upload_restore(BackupArchiveService $backupArchiveService){
         if($tolak = $this->bukanAdminBackup()){

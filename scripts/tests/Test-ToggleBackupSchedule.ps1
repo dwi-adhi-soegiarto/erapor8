@@ -17,9 +17,19 @@ if ($LASTEXITCODE -ne 0) {
     throw "toggle-backup-schedule.ps1 -Status exited with $LASTEXITCODE"
 }
 
-$whatIfEnable = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Enable -WhatIf 2>&1 | Out-String
-if ($whatIfEnable -notmatch "eRaporSMK-DailyBackup") {
-    throw "Expected WhatIf output to reference eRaporSMK-DailyBackup, got: $whatIfEnable"
+$statusJson = & $scriptPath -Status -Json | ConvertFrom-Json
+if ($null -eq $statusJson.enabled -or -not $statusJson.time -or -not $statusJson.keep) {
+    throw "Expected JSON status fields (enabled, time, keep)"
+}
+
+$whatIfEnable = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Enable -Time "08:30" -Keep 10 -WhatIf 2>&1 | Out-String
+if ($whatIfEnable -notmatch "eRaporSMK-DailyBackup" -or $whatIfEnable -notmatch "keep 10" -or $whatIfEnable -notmatch "08:30") {
+    throw "Expected WhatIf output to reference eRaporSMK-DailyBackup, 08:30, and keep 10, got: $whatIfEnable"
+}
+
+$scriptContent = Get-Content -LiteralPath $scriptPath -Raw
+if ($scriptContent -notmatch "StartWhenAvailable") {
+    throw "Expected toggle-backup-schedule.ps1 to enable -StartWhenAvailable for missed schedules"
 }
 
 Write-Host "Test-ToggleBackupSchedule.ps1 PASSED"

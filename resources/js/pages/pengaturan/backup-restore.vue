@@ -16,6 +16,28 @@ const basePath = ref()
 const folder = ref()
 const db = ref({})
 const data = ref()
+const savingSchedule = ref(false)
+const scheduleForm = ref({
+  supported: true,
+  enabled: false,
+  time: '22:00',
+  retention: 7,
+  next_run: null,
+  last_run: null,
+  error: null,
+})
+const applyScheduleState = (schedule) => {
+  if (!schedule) return
+  scheduleForm.value = {
+    supported: schedule.supported !== false,
+    enabled: !!schedule.enabled,
+    time: schedule.time || '22:00',
+    retention: Number(schedule.retention) || 7,
+    next_run: schedule.next_run || null,
+    last_run: schedule.last_run || null,
+    error: schedule.error || null,
+  }
+}
 const fetchData = async () => {
   try {
     const response = await useApi(createUrl('/setting', {
@@ -29,10 +51,41 @@ const fetchData = async () => {
     basePath.value = getData.path
     folder.value = getData.folder
     db.value = getData.db
+    applyScheduleState(getData.schedule)
   } catch (error) {
     console.error(error);
   } finally {
     loadingBody.value = false;
+  }
+}
+const saveSchedule = async () => {
+  savingSchedule.value = true
+  try {
+    const res = await $api('/setting/backup-schedule', {
+      method: 'POST',
+      body: {
+        enabled: !!scheduleForm.value.enabled,
+        time: scheduleForm.value.time || '22:00',
+        retention: Math.max(1, Number(scheduleForm.value.retention) || 7),
+        semester_id: $semester.semester_id,
+      },
+    })
+    applyScheduleState(res?.schedule)
+    notif.value = {
+      color: res?.color ?? 'success',
+      title: res?.title ?? 'Berhasil!',
+      text: res?.text ?? 'Jadwal backup harian diperbarui.',
+    }
+  } catch (error) {
+    notif.value = {
+      color: error?.data?.color ?? 'error',
+      title: error?.data?.title ?? 'Gagal!',
+      text: error?.data?.text ?? error?.data?.message ?? 'Gagal menyimpan jadwal backup harian.',
+    }
+  } finally {
+    savingSchedule.value = false
+    isNotifVisible.value = true
+    isConfirmDialogVisible.value = true
   }
 }
 const prosesBackup = async () => {
@@ -278,6 +331,53 @@ const confirmClose = async () => {
           </ol>
         </VCardText>
       </template>
+    </VCard>
+    <VCard class="mb-6">
+      <VCardItem>
+        <VCardTitle>Backup Harian Otomatis</VCardTitle>
+        <template #append>
+          <VChip :color="scheduleForm.enabled ? 'success' : 'secondary'" size="small" variant="tonal">
+            {{ scheduleForm.enabled ? 'Aktif' : 'Nonaktif' }}
+          </VChip>
+        </template>
+      </VCardItem>
+      <VCardText>
+        <VAlert v-if="!scheduleForm.supported" type="info" variant="tonal" class="mb-4">
+          {{ scheduleForm.error || 'Penjadwalan otomatis via UI hanya tersedia pada server Windows.' }}
+        </VAlert>
+        <VAlert v-else-if="scheduleForm.error" type="warning" variant="tonal" class="mb-4">
+          {{ scheduleForm.error }}
+        </VAlert>
+        <p class="text-body-2 text-medium-emphasis mb-4">
+          Menjalankan backup database otomatis setiap hari melalui Windows Task Scheduler. Jika PC/laptop mati saat
+          jam jadwal, Windows otomatis menjalankan backup begitu perangkat dinyalakan kembali.
+        </p>
+        <VRow class="align-center">
+          <VCol cols="12" md="4">
+            <VSwitch v-model="scheduleForm.enabled" label="Aktifkan Backup Harian"
+              :disabled="!scheduleForm.supported || savingSchedule" hide-details />
+          </VCol>
+          <VCol cols="12" sm="6" md="4">
+            <AppTextField v-model="scheduleForm.time" type="time" label="Jam Backup"
+              :disabled="!scheduleForm.supported || !scheduleForm.enabled || savingSchedule" />
+          </VCol>
+          <VCol cols="12" sm="6" md="4">
+            <AppTextField v-model.number="scheduleForm.retention" type="number" min="1" max="365"
+              label="Batas Simpan (berkas terbaru)"
+              :disabled="!scheduleForm.supported || !scheduleForm.enabled || savingSchedule" />
+          </VCol>
+        </VRow>
+        <div v-if="scheduleForm.next_run || scheduleForm.last_run" class="text-caption text-medium-emphasis mt-3">
+          <span v-if="scheduleForm.next_run" class="me-4">Jadwal berikutnya: <strong>{{ scheduleForm.next_run }}</strong></span>
+          <span v-if="scheduleForm.last_run">Terakhir berjalan: <strong>{{ scheduleForm.last_run }}</strong></span>
+        </div>
+        <div class="mt-4">
+          <VBtn color="primary" prepend-icon="tabler-clock-check" :loading="savingSchedule"
+            :disabled="!scheduleForm.supported || savingSchedule" @click="saveSchedule">
+            Simpan Jadwal
+          </VBtn>
+        </div>
+      </VCardText>
     </VCard>
     <VCard class="mb-6">
       <VCardItem class="pb-6">
