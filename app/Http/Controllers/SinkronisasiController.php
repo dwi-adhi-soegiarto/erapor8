@@ -1024,7 +1024,13 @@ class SinkronisasiController extends Controller
         }
 
         $rombelId = $payload->rombongan_belajar_id ?? null;
-        $idEvaluasiList = is_array($payload->id_evaluasi_list ?? null) ? $payload->id_evaluasi_list : [];
+        $rawEvalList = $payload->id_evaluasi_list ?? null;
+        if ($rawEvalList instanceof \stdClass) {
+            $rawEvalList = (array) $rawEvalList;
+        }
+        $idEvaluasiList = is_array($rawEvalList)
+            ? array_values(array_filter(array_map('strval', $rawEvalList)))
+            : [];
         if (empty($rombelId) || !count($idEvaluasiList)) {
             return response()->json([
                 'success' => false,
@@ -1060,7 +1066,7 @@ class SinkronisasiController extends Controller
     {
         return response()->json([
             'success' => true,
-            'patch_version' => '2026-12-10',
+            'patch_version' => '2026-12-14',
             'capabilities' => [
                 'cek_count',
                 'cek_patch',
