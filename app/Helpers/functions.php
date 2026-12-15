@@ -1,9 +1,13 @@
 <?php
 set_time_limit(0);
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Str;
+use App\Models\CapaianPembelajaran;
+use Rap2hpoutre\FastExcel\FastExcel;
 use App\Models\Semester;
 use App\Models\Setting;
 use App\Models\Sekolah;
@@ -1255,5 +1259,106 @@ function hitung_data_erapor($table, $sekolah_id, $semester_id = null){
             return \App\Models\Dudi::where('sekolah_id', $sekolah_id)->count();
         default:
             return 0;
+    }
+}
+
+/**
+ * Insert-only self-healing for ref.capaian_pembelajaran when empty on fresh installs.
+ */
+function ensure_cp_defaults(): void
+{
+    if (CapaianPembelajaran::exists()) {
+        return;
+    }
+
+    try {
+        Cache::lock('ensure_cp_defaults_lock', 120)->block(15, function () {
+            if (CapaianPembelajaran::exists()) {
+                return;
+            }
+
+            if (!MataPelajaran::exists()) {
+                Artisan::call('db:seed', ['--class' => 'MataPelajaranSeeder', '--force' => true]);
+            }
+
+            $cpTemplate = public_path('templates/ref_cp_2.xlsx');
+            if (is_file($cpTemplate)) {
+                $nextCpId = (CapaianPembelajaran::max('cp_id') ?? 0) + 1;
+                (new FastExcel)->import($cpTemplate, function ($line) use (&$nextCpId) {
+                    if (empty($line['no']) || empty($line['mata_pelajaran_id'])) {
+                        return;
+                    }
+                    if (!MataPelajaran::find($line['mata_pelajaran_id'])) {
+                        return;
+                    }
+                    $exists = CapaianPembelajaran::where([
+                        'mata_pelajaran_id' => $line['mata_pelajaran_id'],
+                        'fase' => $line['fase'] ?? null,
+                        'elemen' => $line['elemen'] ?? null,
+                        'deskripsi' => $line['deskripsi'] ?? null,
+                    ])->exists();
+                    if (!$exists) {
+                        $cpId = CapaianPembelajaran::where('cp_id', $line['no'])->exists() ? $nextCpId++ : $line['no'];
+                        CapaianPembelajaran::create([
+                            'cp_id' => $cpId,
+                            'mata_pelajaran_id' => $line['mata_pelajaran_id'],
+                            'fase' => $line['fase'] ?? null,
+                            'elemen' => $line['elemen'] ?? null,
+                            'deskripsi' => $line['deskripsi'] ?? null,
+                            'created_at' => Carbon::create('2022', '07', '01', '00', '00', '01'),
+                            'updated_at' => Carbon::now(),
+                            'last_sync' => Carbon::now(),
+                            'is_dir' => 1,
+                        ]);
+                        if ($cpId >= $nextCpId) {
+                            $nextCpId = $cpId + 1;
+                        }
+                    }
+                });
+            }
+
+            MataPelajaran::firstOrCreate(
+                ['mata_pelajaran_id' => 800001000],
+                [
+                    'nama' => 'Praktik Kerja Lapangan',
+                    'pilihan_sekolah' => '1',
+                    'pilihan_buku' => '0',
+                    'pilihan_kepengawasan' => '0',
+                    'pilihan_evaluasi' => '0',
+                    'jurusan_id' => null,
+                    'created_at' => '2023-08-12 21:56:13',
+                    'updated_at' => '2023-08-12 21:58:34',
+                    'deleted_at' => null,
+                    'last_sync' => '2023-07-13 21:58:34',
+                ]
+            );
+
+            $pklTemplate = public_path('templates/ref_cp_pkl.xlsx');
+            if (is_file($pklTemplate)) {
+                $nextPklId = (CapaianPembelajaran::max('cp_id') ?? 0) + 1;
+                (new FastExcel)->import($pklTemplate, function ($line) use (&$nextPklId) {
+                    if (empty($line['mata_pelajaran_id']) || !MataPelajaran::find($line['mata_pelajaran_id'])) {
+                        return;
+                    }
+                    CapaianPembelajaran::firstOrCreate(
+                        [
+                            'mata_pelajaran_id' => $line['mata_pelajaran_id'],
+                            'fase' => $line['fase'] ?? null,
+                            'elemen' => $line['elemen'] ?? null,
+                            'deskripsi' => $line['deskripsi'] ?? null,
+                        ],
+                        [
+                            'cp_id' => $nextPklId++,
+                            'created_at' => Carbon::create('2022', '07', '01', '00', '00', '01'),
+                            'updated_at' => Carbon::now(),
+                            'last_sync' => Carbon::now(),
+                            'is_dir' => 1,
+                        ]
+                    );
+                });
+            }
+        });
+    } catch (\Throwable $e) {
+        Log::warning('ensure_cp_defaults failed: ' . $e->getMessage());
     }
 }

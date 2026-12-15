@@ -800,7 +800,7 @@ class SinkronisasiController extends Controller
             ->where('rb.sekolah_id', $sekolahId)
             ->whereIn('rb.jenis_rombel', [1, 16])
             ->whereNull('rb.deleted_at')
-            ->whereNull('mr.deleted_at')
+            ->where('mr.soft_delete', 0)
             ->groupBy('rb.semester_id')
             ->pluck('matev_count', 'semester_id');
 
@@ -945,6 +945,9 @@ class SinkronisasiController extends Controller
                 'errors'    => [],
                 'message'   => 'Payload JSON tidak valid atau gagal didekode oleh server e-Rapor.',
             ], 422);
+        }
+        if (request()->table === 'pembelajaran') {
+            ensure_cp_defaults();
         }
         $function = 'simpan_'.str_replace('-', '_', request()->table);
         $result = [];
@@ -1229,9 +1232,16 @@ class SinkronisasiController extends Controller
      */
     private function cekPatchFromSynchronizer()
     {
+        $mtime = @filemtime(__FILE__);
+        $sha256 = @hash_file('sha256', __FILE__);
+        $opcacheEnabled = function_exists('opcache_get_status') && @opcache_get_status(false) !== false;
+
         return response()->json([
             'success' => true,
             'patch_version' => '2026-12-14',
+            'file_mtime' => $mtime !== false ? date('c', $mtime) : null,
+            'file_sha256_short' => is_string($sha256) ? substr($sha256, 0, 12) : null,
+            'opcache_enabled' => $opcacheEnabled,
             'capabilities' => [
                 'cek_count',
                 'cek_patch',
