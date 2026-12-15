@@ -233,7 +233,58 @@ class DashboardController extends Controller
                             ->whereColumn('praktik_kerja_lapangan.guru_id', 'pembelajaran.guru_pengajar_id');
                     });
             });
+            $query->where(function ($query) {
+                $query->whereRaw("LOWER(pembelajaran.nama_mata_pelajaran) = 'praktik kerja lapangan'")
+                    ->orWhereNotExists(function ($sub) {
+                        $sub->selectRaw('1')
+                            ->from('pembelajaran as p2')
+                            ->whereColumn('p2.rombongan_belajar_id', 'pembelajaran.rombongan_belajar_id')
+                            ->whereColumn('p2.semester_id', 'pembelajaran.semester_id')
+                            ->where('p2.mata_pelajaran_id', 800001000)
+                            ->whereColumn('p2.pembelajaran_id', '<>', 'pembelajaran.pembelajaran_id')
+                            ->whereNull('p2.deleted_at')
+                            ->whereNotNull('p2.kelompok_id')
+                            ->whereNotNull('p2.no_urut')
+                            ->where(function ($q) {
+                                $q->whereColumn('p2.guru_id', 'pembelajaran.guru_id')
+                                    ->orWhereColumn('p2.guru_pengajar_id', 'pembelajaran.guru_id')
+                                    ->orWhere(function ($q2) {
+                                        $q2->whereNotNull('pembelajaran.guru_pengajar_id')
+                                            ->where(function ($q3) {
+                                                $q3->whereColumn('p2.guru_id', 'pembelajaran.guru_pengajar_id')
+                                                    ->orWhereColumn('p2.guru_pengajar_id', 'pembelajaran.guru_pengajar_id');
+                                            });
+                                    });
+                            });
+                    })
+                    ->orWhereHas('akt_pd', function ($aktQuery) {
+                        $aktQuery->whereRaw('LOWER(akt_pd.judul_akt_pd) = LOWER(pembelajaran.nama_mata_pelajaran)');
+                    });
+            });
         });
+    }
+    private function shouldFilterPklByAktPdJudul(Pembelajaran $pembelajaran): bool
+    {
+        if (strtolower((string) $pembelajaran->nama_mata_pelajaran) === 'praktik kerja lapangan') {
+            return false;
+        }
+
+        $guruIds = array_values(array_filter([$pembelajaran->guru_id, $pembelajaran->guru_pengajar_id]));
+        if (empty($guruIds)) {
+            return false;
+        }
+
+        return Pembelajaran::where('rombongan_belajar_id', $pembelajaran->rombongan_belajar_id)
+            ->where('semester_id', $pembelajaran->semester_id)
+            ->where('mata_pelajaran_id', 800001000)
+            ->where('pembelajaran_id', '<>', $pembelajaran->pembelajaran_id)
+            ->whereNotNull('kelompok_id')
+            ->whereNotNull('no_urut')
+            ->where(function ($query) use ($guruIds) {
+                $query->whereIn('guru_id', $guruIds)
+                    ->orWhereIn('guru_pengajar_id', $guruIds);
+            })
+            ->exists();
     }
     private function kondisi(){
       return function($query){
@@ -252,14 +303,79 @@ class DashboardController extends Controller
           $query->orderBy('mata_pelajaran_id');
           $query->where('semester_id', request()->semester_id);
           $query->where('sekolah_id', request()->sekolah_id);
-          $query->where('guru_id', request()->guru_id);
           $query->whereNotNull('kelompok_id');
           $query->whereNotNull('no_urut');
-          $query->orWhere('guru_pengajar_id', request()->guru_id);
-          $query->where('semester_id', request()->semester_id);
-          $query->where('sekolah_id', request()->sekolah_id);
-          $query->whereNotNull('kelompok_id');
-          $query->whereNotNull('no_urut');
+          $query->where(function($query){
+             $query->where(function($q){
+                $q->where('mata_pelajaran_id', '<>', 800001000);
+                $q->where(function($guruQuery){
+                   $guruQuery->where('guru_id', request()->guru_id)
+                      ->orWhere('guru_pengajar_id', request()->guru_id);
+                });
+             })->orWhere(function($q){
+                $q->where('mata_pelajaran_id', 800001000);
+                $q->where(function($guruQuery){
+                   $guruQuery->where('guru_pengajar_id', request()->guru_id)
+                      ->orWhere(function($dapodikQuery){
+                         $dapodikQuery->where('guru_id', request()->guru_id)
+                            ->where(function($emptyPengajar){
+                               $emptyPengajar->whereNull('guru_pengajar_id')
+                                  ->orWhereColumn('guru_pengajar_id', 'guru_id');
+                            });
+                      });
+                });
+                $q->where(function($hasStudents){
+                   $hasStudents->whereHas('pd_pkl', function($pdPklQuery){
+                      $this->applyPklPembimbingCountFilter($pdPklQuery);
+                   })->orWhereExists(function($aktSub){
+                      $aktSub->selectRaw('1')
+                         ->from('akt_pd')
+                         ->join('bimbing_pd', 'bimbing_pd.akt_pd_id', '=', 'akt_pd.akt_pd_id')
+                         ->join('anggota_akt_pd', 'anggota_akt_pd.akt_pd_id', '=', 'akt_pd.akt_pd_id')
+                         ->join('anggota_rombel', 'anggota_rombel.peserta_didik_id', '=', 'anggota_akt_pd.peserta_didik_id')
+                         ->whereNull('akt_pd.deleted_at')
+                         ->whereNull('bimbing_pd.deleted_at')
+                         ->whereNull('anggota_akt_pd.deleted_at')
+                         ->whereNull('anggota_rombel.deleted_at')
+                         ->whereColumn('anggota_rombel.rombongan_belajar_id', 'pembelajaran.rombongan_belajar_id')
+                         ->whereColumn('anggota_rombel.semester_id', 'pembelajaran.semester_id')
+                         ->where(function($bimbingGuru){
+                            $bimbingGuru->whereColumn('bimbing_pd.guru_id', 'pembelajaran.guru_id')
+                               ->orWhere(function($pengajarBimbing){
+                                  $pengajarBimbing->whereNotNull('pembelajaran.guru_pengajar_id')
+                                     ->whereColumn('bimbing_pd.guru_id', 'pembelajaran.guru_pengajar_id');
+                               });
+                         })
+                         ->where(function($judulMatch){
+                            $judulMatch->whereRaw("LOWER(pembelajaran.nama_mata_pelajaran) = 'praktik kerja lapangan'")
+                               ->orWhereNotExists(function($otherPkl){
+                                  $otherPkl->selectRaw('1')
+                                     ->from('pembelajaran as p2')
+                                     ->whereColumn('p2.rombongan_belajar_id', 'pembelajaran.rombongan_belajar_id')
+                                     ->whereColumn('p2.semester_id', 'pembelajaran.semester_id')
+                                     ->where('p2.mata_pelajaran_id', 800001000)
+                                     ->whereColumn('p2.pembelajaran_id', '<>', 'pembelajaran.pembelajaran_id')
+                                     ->whereNull('p2.deleted_at')
+                                     ->whereNotNull('p2.kelompok_id')
+                                     ->whereNotNull('p2.no_urut')
+                                     ->where(function($sameGuru){
+                                        $sameGuru->whereColumn('p2.guru_id', 'pembelajaran.guru_id')
+                                           ->orWhereColumn('p2.guru_pengajar_id', 'pembelajaran.guru_id')
+                                           ->orWhere(function($samePengajar){
+                                              $samePengajar->whereNotNull('pembelajaran.guru_pengajar_id')
+                                                 ->where(function($q3){
+                                                    $q3->whereColumn('p2.guru_id', 'pembelajaran.guru_pengajar_id')
+                                                       ->orWhereColumn('p2.guru_pengajar_id', 'pembelajaran.guru_pengajar_id');
+                                                 });
+                                           });
+                                     });
+                               })
+                               ->orWhereRaw('LOWER(akt_pd.judul_akt_pd) = LOWER(pembelajaran.nama_mata_pelajaran)');
+                         });
+                   });
+                });
+             });
+          });
       };
     }
     private function dashboard_guru(){
@@ -527,10 +643,16 @@ class DashboardController extends Controller
         $data_siswa = [];
         if($pembelajaran->mata_pelajaran_id == 800001000){
             $guruIds = array_values(array_filter([$pembelajaran->guru_id, $pembelajaran->guru_pengajar_id]));
+            $filterByJudul = $this->shouldFilterPklByAktPdJudul($pembelajaran);
             $pembelajaran->load([
-                'pd_pkl' => function($query) use ($guruIds){
-                    $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
+                'pd_pkl' => function($query) use ($guruIds, $filterByJudul, $pembelajaran){
+                    $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds, $filterByJudul, $pembelajaran){
                         $query->whereIn('guru_id', $guruIds);
+                        if($filterByJudul){
+                            $query->whereHas('akt_pd', function($aktQuery) use ($pembelajaran){
+                                $aktQuery->whereRaw('LOWER(akt_pd.judul_akt_pd) = ?', [strtolower($pembelajaran->nama_mata_pelajaran)]);
+                            });
+                        }
                     });
                     $query->with([
                         'pd' => function($query){
@@ -548,11 +670,15 @@ class DashboardController extends Controller
                 }
             ]);
             foreach($pembelajaran->pd_pkl as $pd){
-                $data_siswa[] = $pd->pd;
+                if ($pd->pd) {
+                    $data_siswa[] = $pd->pd;
+                }
             }
-            $data_siswa = collect($data_siswa);
-            $data_siswa = $data_siswa->sortBy('nama');
-            $data_siswa = $data_siswa->values()->all();
+            $data_siswa = collect($data_siswa)
+                ->unique('peserta_didik_id')
+                ->sortBy('nama')
+                ->values()
+                ->all();
         } else {
             $data_siswa = $pembelajaran->rombongan_belajar->pd;
         }
@@ -574,6 +700,7 @@ class DashboardController extends Controller
          ], 404);
       }
       $guruIds = array_values(array_filter([$pembelajaran->guru_id, $pembelajaran->guru_pengajar_id]));
+      $filterByJudul = $pembelajaran->mata_pelajaran_id == 800001000 && $this->shouldFilterPklByAktPdJudul($pembelajaran);
       $pembelajaran->load([
          'rombongan_belajar' => function($query){
             $query->with(['pd' => function($query){
@@ -599,9 +726,14 @@ class DashboardController extends Controller
                ]);
             }]);
          },
-         'pd_pkl' => function($query) use ($guruIds){
-            $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
+         'pd_pkl' => function($query) use ($guruIds, $filterByJudul, $pembelajaran){
+            $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds, $filterByJudul, $pembelajaran){
                $query->whereIn('guru_id', $guruIds);
+               if($filterByJudul){
+                  $query->whereHas('akt_pd', function($aktQuery) use ($pembelajaran){
+                     $aktQuery->whereRaw('LOWER(akt_pd.judul_akt_pd) = ?', [strtolower($pembelajaran->nama_mata_pelajaran)]);
+                  });
+               }
             });
             $query->withWhereHas('anggota_rombel', function($query){
                $query->whereHas('rombongan_belajar', function($query){
@@ -610,9 +742,14 @@ class DashboardController extends Controller
                   });
                });
             });
-            $query->withWhereHas('nilai_pkl', function($query) use ($guruIds){
-               $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
+            $query->withWhereHas('nilai_pkl', function($query) use ($guruIds, $filterByJudul, $pembelajaran){
+               $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds, $filterByJudul, $pembelajaran){
                   $query->whereIn('guru_id', $guruIds);
+                  if($filterByJudul){
+                     $query->whereHas('akt_pd', function($aktQuery) use ($pembelajaran){
+                        $aktQuery->whereRaw('LOWER(akt_pd.judul_akt_pd) = ?', [strtolower($pembelajaran->nama_mata_pelajaran)]);
+                     });
+                  }
                });
             });
             $query->withSum('absensi_pkl as sakit', 'sakit');

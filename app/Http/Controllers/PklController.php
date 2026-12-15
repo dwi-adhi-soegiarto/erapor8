@@ -45,10 +45,145 @@ class PklController extends Controller
 
         return $dapodikGuruId ?: $guruId;
     }
+    private function resolveEffectivePklScope($guruId, $semesterId = null, $rombonganBelajarId = null): array
+    {
+        $effective = Pembelajaran::where('mata_pelajaran_id', 800001000)
+            ->when($semesterId, function ($query) use ($semesterId) {
+                $query->where('semester_id', $semesterId);
+            })
+            ->when($rombonganBelajarId, function ($query) use ($rombonganBelajarId) {
+                $query->where('rombongan_belajar_id', $rombonganBelajarId);
+            })
+            ->where(function ($query) use ($guruId) {
+                $query->where('guru_pengajar_id', $guruId)
+                    ->orWhere(function ($q) use ($guruId) {
+                        $q->where('guru_id', $guruId)
+                            ->where(function ($q2) {
+                                $q2->whereNull('guru_pengajar_id')
+                                    ->orWhereColumn('guru_pengajar_id', 'guru_id');
+                            });
+                    });
+            })
+            ->get(['rombongan_belajar_id', 'guru_id', 'nama_mata_pelajaran']);
+
+        if ($effective->isEmpty()) {
+            $hasDelegatedOnly = Pembelajaran::where('mata_pelajaran_id', 800001000)
+                ->when($semesterId, function ($query) use ($semesterId) {
+                    $query->where('semester_id', $semesterId);
+                })
+                ->when($rombonganBelajarId, function ($query) use ($rombonganBelajarId) {
+                    $query->where('rombongan_belajar_id', $rombonganBelajarId);
+                })
+                ->where('guru_id', $guruId)
+                ->whereNotNull('guru_pengajar_id')
+                ->where('guru_pengajar_id', '!=', $guruId)
+                ->exists();
+
+            return [
+                'has_pembelajaran' => $hasDelegatedOnly,
+                'groups' => [],
+                'guru_ids' => $hasDelegatedOnly ? [] : [$guruId],
+            ];
+        }
+
+        $dapodikGuruIds = $effective->pluck('guru_id')->filter()->unique()->values()->all();
+        $rombelIds = $effective->pluck('rombongan_belajar_id')->filter()->unique()->values()->all();
+
+        $totalCounts = Pembelajaran::where('mata_pelajaran_id', 800001000)
+            ->when($semesterId, function ($query) use ($semesterId) {
+                $query->where('semester_id', $semesterId);
+            })
+            ->whereIn('rombongan_belajar_id', $rombelIds)
+            ->whereIn('guru_id', $dapodikGuruIds)
+            ->get(['rombongan_belajar_id', 'guru_id'])
+            ->groupBy(fn ($item) => $item->rombongan_belajar_id . '|' . $item->guru_id)
+            ->map->count();
+
+        $groups = [];
+        foreach ($effective->groupBy(fn ($item) => $item->rombongan_belajar_id . '|' . $item->guru_id) as $key => $items) {
+            $first = $items->first();
+            $totalForPair = $totalCounts->get($key, $items->count());
+            $juduls = $items->pluck('nama_mata_pelajaran')
+                ->filter(fn ($name) => $name && strtolower(trim($name)) !== 'praktik kerja lapangan')
+                ->map(fn ($name) => strtolower(trim($name)))
+                ->unique()
+                ->values()
+                ->all();
+
+            $groups[] = [
+                'rombongan_belajar_id' => $first->rombongan_belajar_id,
+                'guru_id' => $first->guru_id,
+                'filter_by_judul' => $totalForPair > 1 && !empty($juduls),
+                'juduls' => $juduls,
+            ];
+        }
+
+        return [
+            'has_pembelajaran' => true,
+            'groups' => $groups,
+            'guru_ids' => array_values(array_unique(array_merge([$guruId], $dapodikGuruIds))),
+        ];
+    }
+    private function applyEffectivePklScope($query, array $scope): void
+    {
+        if (!$scope['has_pembelajaran']) {
+            $query->whereIn('guru_id', $scope['guru_ids']);
+            return;
+        }
+
+        if (empty($scope['groups'])) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $query->where(function ($outer) use ($scope) {
+            foreach ($scope['groups'] as $group) {
+                $outer->orWhere(function ($q) use ($group) {
+                    $q->where('rombongan_belajar_id', $group['rombongan_belajar_id'])
+                        ->where('guru_id', $group['guru_id']);
+                    if ($group['filter_by_judul']) {
+                        $juduls = $group['juduls'];
+                        $q->whereHas('akt_pd', function ($aktQuery) use ($juduls) {
+                            $aktQuery->whereIn(\DB::raw('LOWER(akt_pd.judul_akt_pd)'), $juduls);
+                        });
+                    }
+                });
+            }
+        });
+    }
+    private function applyEffectiveAktPdScope($query, array $scope): void
+    {
+        if (!$scope['has_pembelajaran']) {
+            $query->whereHas('bimbing_pd', function ($bimbingQuery) use ($scope) {
+                $bimbingQuery->whereIn('guru_id', $scope['guru_ids']);
+            });
+            return;
+        }
+
+        if (empty($scope['groups'])) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $query->where(function ($outer) use ($scope) {
+            foreach ($scope['groups'] as $group) {
+                $outer->orWhere(function ($q) use ($group) {
+                    $q->whereHas('bimbing_pd', function ($bimbingQuery) use ($group) {
+                        $bimbingQuery->where('guru_id', $group['guru_id']);
+                    });
+                    if ($group['filter_by_judul']) {
+                        $juduls = $group['juduls'];
+                        $q->whereIn(\DB::raw('LOWER(akt_pd.judul_akt_pd)'), $juduls);
+                    }
+                });
+            }
+        });
+    }
     public function index(){
-        $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id);
-        $data = PraktikKerjaLapangan::where(function($query) use ($guruIds){
-            $query->whereIn('guru_id', $guruIds);
+        $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id);
+        $guruIds = $scope['guru_ids'];
+        $data = PraktikKerjaLapangan::where(function($query) use ($scope){
+            $this->applyEffectivePklScope($query, $scope);
             $query->where('semester_id', request()->semester_id);
             $query->where('sekolah_id', request()->sekolah_id);
         })->with([
@@ -193,25 +328,23 @@ class PklController extends Controller
         return $data;
     }
     private function get_dudi(){
-        $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = Dudi::where(function($query) use ($guruIds){
+        $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
+        $data = Dudi::where(function($query) use ($scope){
             $query->where('sekolah_id', request()->sekolah_id);
-            $query->whereHas('akt_pd', function($query) use ($guruIds){
+            $query->whereHas('akt_pd', function($query) use ($scope){
                 $query->whereHas('anggota_akt_pd', function($query){
                     $query->whereHas('anggota_rombel', function($query){
                         $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
                     });
                 });
-                $query->whereHas('bimbing_pd', function($query) use ($guruIds){
-                    $query->whereIn('guru_id', $guruIds);
-                });
+                $this->applyEffectiveAktPdScope($query, $scope);
             });
         })->orderBy('nama')->get();
         return $data;
     }
     private function get_akt_pd(){
-        $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = AktPd::where(function($query) use ($guruIds){
+        $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
+        $data = AktPd::where(function($query) use ($scope){
             $query->where('sekolah_id', request()->sekolah_id);
             $query->whereHas('dudi', function($query){
                 $query->where('mou.dudi_id', request()->dudi_id);
@@ -221,9 +354,7 @@ class PklController extends Controller
                     $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
                 });
             });
-            $query->whereHas('bimbing_pd', function($query) use ($guruIds){
-                $query->whereIn('guru_id', $guruIds);
-            });
+            $this->applyEffectiveAktPdScope($query, $scope);
         })->with(['pembimbing'])->orderBy('judul_akt_pd')->get();
         return $data;
     }
@@ -418,10 +549,10 @@ class PklController extends Controller
         return response()->json($data);
     }
     public function get_pkl(){
-        $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = PraktikKerjaLapangan::where(function($query) use ($guruIds){
+        $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
+        $data = PraktikKerjaLapangan::where(function($query) use ($scope){
             $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
-            $query->whereIn('guru_id', $guruIds);
+            $this->applyEffectivePklScope($query, $scope);
         })->orderBy('created_at')->get();
         return $data;
     }
@@ -446,21 +577,21 @@ class PklController extends Controller
         return $data;
     }
     public function get_rapor(){
-        $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id);
-        $data = PesertaDidik::select('peserta_didik_id', 'nama', 'nisn', 'photo')->withWhereHas('all_pd_pkl', function($query) use ($guruIds){
-            $query->withCount(['nilai_pkl' => function($query) use ($guruIds){
-                $query->whereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
-                    $query->whereIn('guru_id', $guruIds);
+        $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id);
+        $data = PesertaDidik::select('peserta_didik_id', 'nama', 'nisn', 'photo')->withWhereHas('all_pd_pkl', function($query) use ($scope){
+            $query->withCount(['nilai_pkl' => function($query) use ($scope){
+                $query->whereHas('praktik_kerja_lapangan', function($query) use ($scope){
+                    $this->applyEffectivePklScope($query, $scope);
                     $query->where('semester_id', request()->semester_id);
                 });    
             }]);
-            $query->withWhereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
-                $query->whereIn('guru_id', $guruIds);
+            $query->withWhereHas('praktik_kerja_lapangan', function($query) use ($scope){
+                $this->applyEffectivePklScope($query, $scope);
                 $query->where('semester_id', request()->semester_id);
             });
-        })->withWhereHas('pd_pkl', function($query) use ($guruIds){
-            $query->withWhereHas('praktik_kerja_lapangan', function($query) use ($guruIds){
-                $query->whereIn('guru_id', $guruIds);
+        })->withWhereHas('pd_pkl', function($query) use ($scope){
+            $query->withWhereHas('praktik_kerja_lapangan', function($query) use ($scope){
+                $this->applyEffectivePklScope($query, $scope);
                 $query->where('semester_id', request()->semester_id);
             });
         })->with([

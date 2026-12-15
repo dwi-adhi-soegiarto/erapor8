@@ -998,4 +998,411 @@ class PklPembimbingFilterTest extends TestCase
         $this->assertSame(1, preg_match_all('/User::ensureDefaultPasswordColumn\(\)/', $source));
         $this->assertStringContainsString("method_exists(User::class, 'ensureDefaultPasswordColumn')", $source);
     }
+
+    public function test_beranda_hides_pkl_without_students_and_hides_delegated_pkl_from_dapodik_guru(): void
+    {
+        $f = $this->createPklFixture();
+
+        // PKL_Aswaja has guru_id = Dwi Adhi, guru_pengajar_id = Ida, and 0 students in PKS Dapodik / pd_pkl.
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
+        $pembAswaja = Pembelajaran::create([
+            'pembelajaran_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'guru_pengajar_id' => $f['guruIda']->guru_id,
+            'mata_pelajaran_id' => 800001000,
+            'nama_mata_pelajaran' => 'PKL_Aswaja',
+            'kelompok_id' => 1,
+            'no_urut' => 3,
+            'last_sync' => now(),
+        ]);
+
+        $semester = Semester::find($f['semesterId']);
+        $guruUser = User::create([
+            'name' => 'Guru Test Beranda',
+            'email' => 'guru.beranda.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $guruUser->addRole('guru', $semester->nama);
+
+        // Ensure Wisnu (Dapodik guru_id for PKL_Mapil delegated to Dwi Adhi) does NOT see PKL_Mapil in Beranda.
+        $resWisnu = $this->actingAs($guruUser)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruWisnu']->guru_id,
+        ]);
+        $resWisnu->assertStatus(200);
+        $this->assertNotContains(
+            $f['pbMapil']->pembelajaran_id,
+            collect($resWisnu->json('pembelajaran'))->pluck('pembelajaran_id')->all()
+        );
+
+        // Dwi Adhi sees PKL_Mapil (delegated to him with students) and does NOT see PKL_Aswaja.
+        $resDwi = $this->actingAs($guruUser)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+        ]);
+        $resDwi->assertStatus(200);
+        $dwiIds = collect($resDwi->json('pembelajaran'))->pluck('pembelajaran_id')->all();
+        $this->assertContains($f['pbMapil']->pembelajaran_id, $dwiIds);
+        $this->assertNotContains($pembAswaja->pembelajaran_id, $dwiIds);
+
+        // Ida sees PKL_Matematika (has student Erna) and does NOT see PKL_Aswaja (0 students).
+        $resIda = $this->actingAs($guruUser)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+        ]);
+        $resIda->assertStatus(200);
+        $idaIds = collect($resIda->json('pembelajaran'))->pluck('pembelajaran_id')->all();
+        $this->assertContains($f['pbMatematika']->pembelajaran_id, $idaIds);
+        $this->assertNotContains($pembAswaja->pembelajaran_id, $idaIds);
+    }
+
+    public function test_beranda_and_detil_separate_multiple_pkl_subjects_for_same_guru_in_same_rombel(): void
+    {
+        $f = $this->createPklFixture();
+
+        // Update existing akt_pd for Ida to match pbMatematika's nama_mata_pelajaran.
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
+
+        // Create a second PKL subject for Ida in the same rombel: PKL_KIK with its own student.
+        $pdBudi = PesertaDidik::create([
+            'peserta_didik_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'nama' => 'BUDI PKL KIK',
+            'no_induk' => '9903',
+            'nisn' => '0099990003',
+            'jenis_kelamin' => 'L',
+            'tempat_lahir' => 'Jakarta',
+            'tanggal_lahir' => '2008-03-03',
+            'agama_id' => 1,
+            'anak_ke' => 1,
+            'status' => '1',
+            'alamat' => 'Pemalang',
+            'rt' => '01',
+            'rw' => '01',
+            'desa_kelurahan' => 'Test',
+            'kode_wilayah' => '032700',
+            'kode_pos' => '52300',
+            'nama_ayah' => 'Ayah',
+            'nama_ibu' => 'Ibu',
+            'kerja_ayah' => 1,
+            'kerja_ibu' => 1,
+            'active' => 1,
+            'last_sync' => now(),
+        ]);
+        AnggotaRombel::create([
+            'anggota_rombel_id' => (string) Str::uuid(),
+            'anggota_rombel_id_dapodik' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'peserta_didik_id' => $pdBudi->peserta_didik_id,
+            'semester_id' => $f['semesterId'],
+            'last_sync' => now(),
+        ]);
+
+        $aktKik = AktPd::create([
+            'akt_pd_id' => (string) Str::uuid(),
+            'akt_pd_id_dapodik' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'mou_id' => AktPd::find($f['pklIda']->akt_pd_id)->mou_id,
+            'id_jns_akt_pd' => 1,
+            'judul_akt_pd' => 'PKL_KIK',
+            'sk_tugas' => 'SK-KIK',
+            'a_komunal' => 0,
+            'last_sync' => now(),
+        ]);
+        BimbingPd::create([
+            'bimbing_pd_id' => (string) Str::uuid(),
+            'id_bimb_pd' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'akt_pd_id' => $aktKik->akt_pd_id,
+            'guru_id' => $f['guruIda']->guru_id,
+            'ptk_id' => $f['guruIda']->guru_id,
+            'urutan_pembimbing' => 1,
+            'last_sync' => now(),
+        ]);
+        $pklKik = PraktikKerjaLapangan::create([
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $aktKik->akt_pd_id,
+            'tanggal_mulai' => '2026-07-01',
+            'tanggal_selesai' => '2026-12-01',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur KIK',
+            'last_sync' => now(),
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $pdBudi->peserta_didik_id,
+            'pkl_id' => $pklKik->pkl_id,
+        ]);
+
+        $pembKik = Pembelajaran::create([
+            'pembelajaran_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'guru_id' => $f['guruIda']->guru_id,
+            'guru_pengajar_id' => null,
+            'mata_pelajaran_id' => 800001000,
+            'nama_mata_pelajaran' => 'PKL_KIK',
+            'kelompok_id' => 1,
+            'no_urut' => 4,
+            'last_sync' => now(),
+        ]);
+
+        $semester = Semester::find($f['semesterId']);
+        $guruUser = User::create([
+            'name' => 'Guru Test Multi PKL',
+            'email' => 'guru.multipkl.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $guruUser->addRole('guru', $semester->nama);
+
+        $resIda = $this->actingAs($guruUser)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+        ]);
+        $resIda->assertStatus(200);
+        $byId = collect($resIda->json('pembelajaran'))->keyBy('pembelajaran_id');
+        $this->assertSame(1, $byId[$f['pbMatematika']->pembelajaran_id]['pd_pkl_count']);
+        $this->assertSame(1, $byId[$pembKik->pembelajaran_id]['pd_pkl_count']);
+
+        $resDetilKik = $this->actingAs($guruUser)->postJson('/api/dashboard/detil-penilaian', [
+            'pembelajaran_id' => $pembKik->pembelajaran_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resDetilKik->assertStatus(200);
+        $this->assertSame(
+            [$pdBudi->peserta_didik_id],
+            collect($resDetilKik->json('data_siswa'))->pluck('peserta_didik_id')->all()
+        );
+    }
+
+    public function test_pkl_perencanaan_dudi_akt_pd_and_rapor_scope_to_effective_pembelajaran_judul(): void
+    {
+        $f = $this->createPklFixture();
+        $semester = Semester::find($f['semesterId']);
+
+        $guruTyas = $f['guruIda']->replicate();
+        $guruTyas->guru_id = (string) Str::uuid();
+        $guruTyas->nama = 'Tyas Pengampu PKL';
+        $guruTyas->save();
+
+        // Set judul_akt_pd pada akt1 agar cocok dengan nama_mata_pelajaran 'PKL_Mapil'
+        $f['akt1']->update(['judul_akt_pd' => 'PKL_Mapil']);
+
+        // Buat pembelajaran PKL kedua dengan guru_id Dapodik sama (guruWisnu) tapi pengampu berbeda (guruTyas)
+        Pembelajaran::create([
+            'pembelajaran_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'guru_pengajar_id' => $guruTyas->guru_id,
+            'mata_pelajaran_id' => 800001000,
+            'nama_mata_pelajaran' => 'PKL_Indonesia',
+            'kelompok_id' => 1,
+            'no_urut' => 3,
+            'last_sync' => now(),
+        ]);
+
+        $dudiIndo = $f['dudi1']->replicate();
+        $dudiIndo->dudi_id = (string) Str::uuid();
+        $dudiIndo->nama = 'DUDI Indonesia Test';
+        $dudiIndo->save();
+
+        $mouIndo = \App\Models\Mou::find($f['akt1']->mou_id)->replicate();
+        $mouIndo->mou_id = (string) Str::uuid();
+        $mouIndo->dudi_id = $dudiIndo->dudi_id;
+        $mouIndo->save();
+
+        $aktPdIndo = $f['akt1']->replicate();
+        $aktPdIndo->akt_pd_id = (string) Str::uuid();
+        $aktPdIndo->mou_id = $mouIndo->mou_id;
+        $aktPdIndo->judul_akt_pd = 'PKL_Indonesia';
+        $aktPdIndo->save();
+        $bimbIndo = BimbingPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $bimbIndo->bimbing_pd_id = (string) Str::uuid();
+        $bimbIndo->id_bimb_pd = (string) Str::uuid();
+        $bimbIndo->akt_pd_id = $aktPdIndo->akt_pd_id;
+        $bimbIndo->guru_id = $f['guruWisnu']->guru_id;
+        $bimbIndo->save();
+
+        $angIndo = AnggotaAktPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $angIndo->anggota_akt_pd_id = (string) Str::uuid();
+        $angIndo->id_ang_akt_pd = (string) Str::uuid();
+        $angIndo->akt_pd_id = $aktPdIndo->akt_pd_id;
+        $angIndo->peserta_didik_id = $f['pdErna']->peserta_didik_id;
+        $angIndo->nm_pd = $f['pdErna']->nama;
+        $angIndo->nipd = $f['pdErna']->no_induk;
+        $angIndo->save();
+        $pklIndo = PraktikKerjaLapangan::create([
+            'pkl_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $aktPdIndo->akt_pd_id,
+            'tanggal_mulai' => '2026-07-15',
+            'tanggal_selesai' => '2026-12-31',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur Indo',
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $f['pdErna']->peserta_didik_id,
+            'pkl_id' => $pklIndo->pkl_id,
+        ]);
+
+        $userDwi = User::create([
+            'name' => 'Dwi Pengampu PKL',
+            'email' => 'dwi.scope.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $userDwi->addRole('guru', $semester->nama);
+
+        // 1. /api/praktik-kerja-lapangan (Perencanaan) untuk Dwi hanya menampilkan PKL_Mapil, bukan PKL_Indonesia
+        $resIndex = $this->actingAs($userDwi)->getJson('/api/praktik-kerja-lapangan?' . http_build_query([
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'per_page' => 25,
+            'sortby' => 'created_at',
+            'sortbydesc' => 'DESC',
+        ]));
+        $resIndex->assertStatus(200);
+        $this->assertSame(
+            [$f['pklWisnu']->pkl_id],
+            collect($resIndex->json('data.data'))->pluck('pkl_id')->all()
+        );
+
+        // 2. get_dudi & get_akt_pd untuk Dwi hanya menampilkan DUDI/PKS PKL_Mapil
+        $resDudi = $this->actingAs($userDwi)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'dudi',
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resDudi->assertStatus(200);
+        $this->assertSame(
+            [$f['dudi1']->dudi_id],
+            collect($resDudi->json())->pluck('dudi_id')->all()
+        );
+
+        $resAktIndo = $this->actingAs($userDwi)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'akt-pd',
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'dudi_id' => $dudiIndo->dudi_id,
+        ]);
+        $resAktIndo->assertStatus(200);
+        $this->assertSame([], $resAktIndo->json());
+
+        // 3. get_pkl & get_rapor untuk Dwi hanya menampilkan PKL_Mapil & Zaki
+        $resGetPkl = $this->actingAs($userDwi)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'pkl',
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resGetPkl->assertStatus(200);
+        $this->assertSame([$f['pklWisnu']->pkl_id], collect($resGetPkl->json())->pluck('pkl_id')->all());
+
+        $resRapor = $this->actingAs($userDwi)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'rapor',
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'semester_id' => $f['semesterId'],
+        ]);
+        $resRapor->assertStatus(200);
+        $this->assertSame([$f['pdZaki']->peserta_didik_id], collect($resRapor->json())->pluck('peserta_didik_id')->all());
+
+        // 4. Guru Dapodik (Wisnu) yang semua PKL-nya didelegasikan tidak melihat perencanaan orang lain
+        $userWisnu = User::create([
+            'name' => 'Wisnu Dapodik PKL',
+            'email' => 'wisnu.scope.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $userWisnu->addRole('guru', $semester->nama);
+
+        $resWisnu = $this->actingAs($userWisnu)->getJson('/api/praktik-kerja-lapangan?' . http_build_query([
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'per_page' => 25,
+            'sortby' => 'created_at',
+            'sortbydesc' => 'DESC',
+        ]));
+        $resWisnu->assertStatus(200);
+        $this->assertSame([], $resWisnu->json('data.data'));
+    }
+
+    public function test_detil_penilaian_deduplicates_student_present_in_multiple_pd_pkl(): void
+    {
+        $f = $this->createPklFixture();
+        $semester = Semester::find($f['semesterId']);
+
+        $pklMapil2 = PraktikKerjaLapangan::create([
+            'pkl_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $f['akt1']->akt_pd_id,
+            'tanggal_mulai' => '2026-07-15',
+            'tanggal_selesai' => '2026-12-31',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur 2',
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $f['pdZaki']->peserta_didik_id,
+            'pkl_id' => $pklMapil2->pkl_id,
+        ]);
+
+        $userDwi = User::create([
+            'name' => 'Dwi Dedup PKL',
+            'email' => 'dwi.dedup.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruDwiAdhi']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $userDwi->addRole('guru', $semester->nama);
+
+        $resDetil = $this->actingAs($userDwi)->postJson('/api/dashboard/detil-penilaian', [
+            'pembelajaran_id' => $f['pbMapil']->pembelajaran_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resDetil->assertStatus(200);
+        $this->assertSame(
+            [$f['pdZaki']->peserta_didik_id],
+            collect($resDetil->json('data_siswa'))->pluck('peserta_didik_id')->all()
+        );
+    }
 }
