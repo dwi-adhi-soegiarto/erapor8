@@ -11,6 +11,7 @@ use App\Models\RencanaUkk;
 use App\Models\PraktikKerjaLapangan;
 use App\Models\PesertaDidik;
 use App\Services\LegerAkhirService;
+use App\Services\LegerService;
 
 class MonitoringController extends Controller
 {
@@ -253,38 +254,12 @@ class MonitoringController extends Controller
         ];
     }
     private function get_legger(){
-        $rombel = RombonganBelajar::find(request()->rombongan_belajar_id);
-        $data_siswa = PesertaDidik::withWhereHas('anggota_rombel', function($query){
-            $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
-            $query->with(['absensi']);
-        })->with(['anggota_pilihan' => function($query) use ($rombel){
-            $query->where('semester_id', request()->semester_id);
-            $query->whereHas('rombongan_belajar', function($query) use ($rombel){
-                $query->where('jurusan_id', $rombel->jurusan_id);
-            });
-        }])->orderByRaw('LOWER(nama) ASC')->get();
-        $pembelajaran = Pembelajaran::withWhereHas('rombongan_belajar', function($query) use ($rombel){
-            $query->where('semester_id', request()->semester_id);
-            $query->where('sekolah_id', request()->sekolah_id);
-            $query->where('guru_id', $rombel->guru_id);
-        })->with([
-            'all_nilai_akhir_pengetahuan',
-            'all_nilai_akhir_keterampilan',
-            'all_nilai_akhir_pk',
-            'all_nilai_akhir_kurmer',
-        ])->where(function($query){
-            $query->whereNotNull('kelompok_id');
-            $query->whereNotNull('no_urut');
-            $query->whereNull('induk_pembelajaran_id');
-        })->orderBy('kelompok_id', 'asc')->orderBy('no_urut', 'asc')->get();
-        $data = [
-            'merdeka' => ($rombel) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
-            'rombel' => $rombel,
-            'data_siswa' => $data_siswa,
-            'pembelajaran' => $pembelajaran,
-            'is_ppa' => is_ppa($rombel->semester_id),
-        ];
-        return $data;
+        return app(LegerService::class)->getLeggerSemester(
+            RombonganBelajar::find(request()->rombongan_belajar_id),
+            (string) request()->sekolah_id,
+            (string) request()->semester_id,
+            false
+        );
     }
     private function get_legger_akhir(){
         return app(LegerAkhirService::class)->getLeggerAkhir(

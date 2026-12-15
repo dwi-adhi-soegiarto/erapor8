@@ -16,6 +16,7 @@ use App\Models\KenaikanKelas;
 use App\Models\Pembelajaran;
 use App\Models\CatatanWali;
 use App\Services\LegerAkhirService;
+use App\Services\LegerService;
 use App\Models\AnggotaRombel;
 use Illuminate\Support\Facades\DB;
 
@@ -484,53 +485,12 @@ class WalasController extends Controller
         return $data;
     }
     public function unduh_legger(){
-        $rombel = $this->getRombel();
-        $data_siswa = PesertaDidik::withWhereHas('anggota_rombel', function($query){
-            $query->with(['absensi']);
-            $query->whereHas('rombongan_belajar', function($query){
-                if(request()->pilihan){
-                    $query->where('jenis_rombel', 16);
-                } else {
-                    $query->where('jenis_rombel', 1);
-                }
-                $query->where('semester_id', request()->semester_id);
-                $query->where('sekolah_id', request()->sekolah_id);
-                $query->where('guru_id', request()->guru_id);
-            });
-        })->with(['anggota_pilihan' => function($query) use ($rombel){
-            $query->where('semester_id', request()->semester_id);
-            $query->whereHas('rombongan_belajar', function($query) use ($rombel){
-                //$query->where('jenis_rombel', 16);
-                $query->where('jurusan_id', $rombel->jurusan_id);
-            });
-        }])->orderByRaw('LOWER(nama) ASC')->get();
-        $pembelajaran = Pembelajaran::withWhereHas('rombongan_belajar', function($query){
-            $query->where('semester_id', request()->semester_id);
-            $query->where('sekolah_id', request()->sekolah_id);
-            $query->where('guru_id', request()->guru_id);
-            if(request()->pilihan){
-                $query->where('jenis_rombel', 16);
-            } else {
-                $query->where('jenis_rombel', 1);
-            }
-        })->with([
-            'all_nilai_akhir_kurmer',
-            'all_nilai_akhir_pengetahuan',
-            'all_nilai_akhir_keterampilan'
-        ])->where(function($query){
-            $query->whereNotNull('kelompok_id');
-            $query->whereNotNull('no_urut');
-            $query->whereNull('induk_pembelajaran_id');
-        })->orderBy('kelompok_id', 'asc')->orderBy('no_urut', 'asc')->get();
-        $data = [
-            'merdeka' => ($rombel) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
-            'rombel' => $rombel,
-            'data_siswa' => $data_siswa,
-            'pembelajaran' => $pembelajaran,
-            'is_ppa' => is_ppa($rombel->semester_id),
-            'is_new_ppa' => is_new_ppa($rombel->semester_id),
-        ];
-        return $data;
+        return app(LegerService::class)->getLeggerSemester(
+            $this->getRombel(),
+            (string) request()->sekolah_id,
+            (string) request()->semester_id,
+            (bool) request()->pilihan
+        );
     }
     public function unduh_legger_akhir(){
         $rombel = $this->getRombel();

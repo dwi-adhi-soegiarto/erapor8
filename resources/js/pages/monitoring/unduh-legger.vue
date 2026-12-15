@@ -21,6 +21,7 @@ const arrayData = ref({
   rombel: [],
   siswa: [],
   pembelajaran: [],
+  mapel_terlewati: [],
   legger_akhir: null,
 })
 const isSemesterGenap = computed(() => {
@@ -43,6 +44,7 @@ const getData = async (postData) => {
       if (postData.data == "legger") {
         arrayData.value.siswa = getData.data_siswa
         arrayData.value.pembelajaran = getData.pembelajaran
+        arrayData.value.mapel_terlewati = getData.mapel_terlewati ?? []
         form.value.merdeka = getData.merdeka
         form.value.is_ppa = getData.is_ppa
       }
@@ -57,6 +59,7 @@ const changeTingkat = async (val) => {
   form.value.mode_legger = 'semester';
   arrayData.value.rombel = []
   arrayData.value.siswa = []
+  arrayData.value.mapel_terlewati = []
   arrayData.value.legger_akhir = null
   if (val) {
     loading.value.rombel = true;
@@ -244,7 +247,7 @@ const getRasio = (rasio) => {
     </template>
     <template v-else>
       <LeggerTabel v-if="arrayData.siswa.length" :siswa="arrayData.siswa" :pembelajaran="arrayData.pembelajaran"
-        :merdeka="!!form.merdeka" :is-ppa="!!form.is_ppa" v-model:urut="urut" />
+        :mapel-terlewati="arrayData.mapel_terlewati" :merdeka="!!form.merdeka" :is-ppa="!!form.is_ppa" v-model:urut="urut" />
     </template>
   </VCard>
 </template>

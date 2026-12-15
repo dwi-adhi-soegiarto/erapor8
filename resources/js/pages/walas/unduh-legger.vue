@@ -32,6 +32,7 @@ const defaultForm = ref({
 const arrayData = ref({
   siswa: [],
   pembelajaran: [],
+  mapel_terlewati: [],
   legger_akhir: null,
 })
 const fetchData = async () => {
@@ -55,6 +56,7 @@ const fetchData = async () => {
     defaultForm.value.is_ppa = getData.is_ppa
     arrayData.value.siswa = getData.data_siswa
     arrayData.value.pembelajaran = getData.pembelajaran
+    arrayData.value.mapel_terlewati = getData.mapel_terlewati ?? []
   } catch (error) {
     console.error(error);
   } finally {
@@ -137,7 +139,7 @@ const unduhLegger = () => {
     </template>
     <template v-else>
       <LeggerTabel v-if="arrayData.siswa.length" :siswa="arrayData.siswa" :pembelajaran="arrayData.pembelajaran"
-        :merdeka="!!defaultForm.merdeka" :is-ppa="!!defaultForm.is_ppa" v-model:urut="urut" />
+        :mapel-terlewati="arrayData.mapel_terlewati" :merdeka="!!defaultForm.merdeka" :is-ppa="!!defaultForm.is_ppa" v-model:urut="urut" />
     </template>
   </VCard>
 </template>

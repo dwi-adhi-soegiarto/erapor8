@@ -9,6 +9,7 @@
 const props = defineProps({
   siswa: { type: Array, required: true },
   pembelajaran: { type: Array, required: true },
+  mapelTerlewati: { type: Array, default: () => [] },
   merdeka: { type: Boolean, default: false },
   isPpa: { type: Boolean, default: false },
 })
@@ -33,12 +34,17 @@ const getRerata = (nilai_p, nilai_k, rasio_p, rasio_k) => {
 }
 const angka = nilai => (nilai === '-' || nilai === null || nilai === '' || isNaN(Number(nilai))) ? null : Number(nilai)
 
+const cariAnggota = (siswa, pembelajaran) => {
+  if (pembelajaran.rombongan_belajar?.jenis_rombel == '1') return siswa.anggota_rombel
+  return siswa.all_anggota_pilihan?.find(item => item.rombongan_belajar_id === pembelajaran.rombongan_belajar_id) ?? siswa.anggota_pilihan
+}
+
 // Kolom nilai yang tampil per siswa (bentuk sama dengan tabel lama).
 const kolomNilai = siswa => {
   const kolom = []
   props.pembelajaran.forEach(pembelajaran => {
     const reguler = pembelajaran.rombongan_belajar.jenis_rombel == '1'
-    const anggota = reguler ? siswa.anggota_rombel : siswa.anggota_pilihan
+    const anggota = cariAnggota(siswa, pembelajaran)
     if (props.merdeka || !reguler) {
       kolom.push(cariNilai(pembelajaran.all_nilai_akhir_kurmer, anggota))
     } else if (props.isPpa) {
@@ -57,7 +63,7 @@ const totalNilai = siswa => {
   let total = 0
   let ada = false
   props.pembelajaran.forEach(pembelajaran => {
-    const anggota = pembelajaran.rombongan_belajar.jenis_rombel == '1' ? siswa.anggota_rombel : siswa.anggota_pilihan
+    const anggota = cariAnggota(siswa, pembelajaran)
     const daftar = props.merdeka ? pembelajaran.all_nilai_akhir_kurmer : pembelajaran.all_nilai_akhir_pengetahuan
     const nilai = angka(cariNilai(daftar, anggota))
     if (nilai !== null) {
@@ -86,6 +92,18 @@ const gayaBaris = peringkat => WARNA[peringkat] ? { backgroundColor: WARNA[perin
 
 <template>
   <VDivider />
+  <VCardText v-if="mapelTerlewati.length" class="pb-0">
+    <VAlert type="warning" variant="tonal" density="compact">
+      <div class="font-weight-medium mb-1">
+        {{ mapelTerlewati.length }} mata pelajaran tidak masuk leger karena belum di-mapping di menu Referensi &rarr; Rombongan Belajar &rarr; Pembelajaran:
+      </div>
+      <ul class="ps-4 mb-0 text-body-2">
+        <li v-for="item in mapelTerlewati" :key="item.pembelajaran_id">
+          <strong>{{ item.nama_mata_pelajaran }}</strong> ({{ item.nama_rombel }}) &mdash; {{ item.alasan }}
+        </li>
+      </ul>
+    </VAlert>
+  </VCardText>
   <VCardText class="d-flex flex-wrap align-center gap-x-6 gap-y-3 py-4">
     <div class="d-flex align-center gap-2">
       <span class="text-body-2 text-medium-emphasis me-1">Urutkan:</span>

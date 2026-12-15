@@ -181,6 +181,12 @@ class PesertaDidik extends Model
 			$query->where('jenis_rombel', 16);
 		});
 	}
+    public function all_anggota_pilihan()
+	{
+		return $this->hasMany(AnggotaRombel::class, 'peserta_didik_id', 'peserta_didik_id')->whereHas('rombongan_belajar', function($query){
+			$query->where('jenis_rombel', 16);
+		});
+	}
     public function pd_pkl()
 	{
 		return $this->hasOne(PdPkl::class, 'peserta_didik_id', 'peserta_didik_id');
