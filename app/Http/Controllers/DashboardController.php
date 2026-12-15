@@ -339,6 +339,15 @@ class DashboardController extends Controller
                          ->whereNull('anggota_rombel.deleted_at')
                          ->whereColumn('anggota_rombel.rombongan_belajar_id', 'pembelajaran.rombongan_belajar_id')
                          ->whereColumn('anggota_rombel.semester_id', 'pembelajaran.semester_id')
+                         ->whereNotExists(function($plannedSub){
+                            $plannedSub->selectRaw('1')
+                               ->from('pd_pkl')
+                               ->join('praktik_kerja_lapangan', 'praktik_kerja_lapangan.pkl_id', '=', 'pd_pkl.pkl_id')
+                               ->whereColumn('pd_pkl.peserta_didik_id', 'anggota_akt_pd.peserta_didik_id')
+                               ->whereColumn('praktik_kerja_lapangan.akt_pd_id', 'akt_pd.akt_pd_id')
+                               ->whereColumn('praktik_kerja_lapangan.rombongan_belajar_id', 'pembelajaran.rombongan_belajar_id')
+                               ->whereColumn('praktik_kerja_lapangan.semester_id', 'pembelajaran.semester_id');
+                         })
                          ->where(function($bimbingGuru){
                             $bimbingGuru->whereColumn('bimbing_pd.guru_id', 'pembelajaran.guru_id')
                                ->orWhere(function($pengajarBimbing){

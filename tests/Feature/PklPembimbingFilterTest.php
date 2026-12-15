@@ -980,6 +980,9 @@ class PklPembimbingFilterTest extends TestCase
     {
         $f = $this->createPklFixture();
         $semester = Semester::find($f['semesterId']);
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
 
         $res = $this->actingAs($f['user'])->postJson('/api/setting/generate-pengguna', [
             'aksi' => 'ptk',
@@ -1203,6 +1206,9 @@ class PklPembimbingFilterTest extends TestCase
     {
         $f = $this->createPklFixture();
         $semester = Semester::find($f['semesterId']);
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
 
         $guruTyas = $f['guruIda']->replicate();
         $guruTyas->guru_id = (string) Str::uuid();
@@ -1368,6 +1374,9 @@ class PklPembimbingFilterTest extends TestCase
     {
         $f = $this->createPklFixture();
         $semester = Semester::find($f['semesterId']);
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
 
         $pklMapil2 = PraktikKerjaLapangan::create([
             'pkl_id' => (string) Str::uuid(),
@@ -1404,5 +1413,80 @@ class PklPembimbingFilterTest extends TestCase
             [$f['pdZaki']->peserta_didik_id],
             collect($resDetil->json('data_siswa'))->pluck('peserta_didik_id')->all()
         );
+    }
+
+    public function test_dashboard_hides_pkl_when_akt_pd_already_planned_by_another_guru(): void
+    {
+        $f = $this->createPklFixture();
+        $semester = Semester::find($f['semesterId']);
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => $f['pbMatematika']->nama_mata_pelajaran,
+        ]);
+
+        // Pembelajaran PKL_Jawa dipegang oleh Ida di Dapodik + bimbing_pd Ida,
+        // namun praktik_kerja_lapangan & pd_pkl untuk akt_pd PKL_Jawa sudah dibuat oleh Wisnu.
+        $pbJawa = $f['pbMapil']->replicate();
+        $pbJawa->pembelajaran_id = (string) Str::uuid();
+        $pbJawa->guru_id = $f['guruIda']->guru_id;
+        $pbJawa->guru_pengajar_id = null;
+        $pbJawa->nama_mata_pelajaran = 'PKL_Jawa';
+        $pbJawa->no_urut = 99;
+        $pbJawa->save();
+
+        $aktJawa = $f['akt1']->replicate();
+        $aktJawa->akt_pd_id = (string) Str::uuid();
+        $aktJawa->judul_akt_pd = 'PKL_Jawa';
+        $aktJawa->sk_tugas = 'SK-JAWA-01';
+        $aktJawa->save();
+        $bimbingJawa = \App\Models\BimbingPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $bimbingJawa->bimbing_pd_id = (string) Str::uuid();
+        $bimbingJawa->id_bimb_pd = (string) Str::uuid();
+        $bimbingJawa->akt_pd_id = $aktJawa->akt_pd_id;
+        $bimbingJawa->guru_id = $f['guruIda']->guru_id;
+        $bimbingJawa->save();
+
+        $anggotaJawa = \App\Models\AnggotaAktPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $anggotaJawa->anggota_akt_pd_id = (string) Str::uuid();
+        $anggotaJawa->id_ang_akt_pd = (string) Str::uuid();
+        $anggotaJawa->akt_pd_id = $aktJawa->akt_pd_id;
+        $anggotaJawa->peserta_didik_id = $f['pdErna']->peserta_didik_id;
+        $anggotaJawa->save();
+
+        $pklJawaByWisnu = PraktikKerjaLapangan::create([
+            'pkl_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruWisnu']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $aktJawa->akt_pd_id,
+            'tanggal_mulai' => '2026-07-15',
+            'tanggal_selesai' => '2026-12-31',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur Jawa',
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $f['pdErna']->peserta_didik_id,
+            'pkl_id' => $pklJawaByWisnu->pkl_id,
+        ]);
+
+        $userIda = User::create([
+            'name' => 'Ida Dashboard PKL',
+            'email' => 'ida.dash.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $userIda->addRole('guru', $semester->nama);
+
+        $res = $this->actingAs($userIda)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'guru_id' => $f['guruIda']->guru_id,
+        ]);
+        $res->assertStatus(200);
+        $pembelajaranIds = collect($res->json('pembelajaran'))->pluck('pembelajaran_id')->all();
+        $this->assertContains($f['pbMatematika']->pembelajaran_id, $pembelajaranIds);
+        $this->assertNotContains($pbJawa->pembelajaran_id, $pembelajaranIds);
     }
 }
