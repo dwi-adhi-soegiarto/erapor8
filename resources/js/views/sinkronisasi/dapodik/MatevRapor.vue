@@ -4,6 +4,10 @@ const props = defineProps({
     type: String,
     required: true,
   },
+  semesterId: {
+    type: String,
+    default: '',
+  },
 })
 const headers = [
   {
@@ -50,7 +54,7 @@ const fetchData = async () => {
     const response = await useApi(createUrl('/sinkronisasi/get-matev-rapor', {
       query: {
         sekolah_id: $user.sekolah_id,
-        semester_id: $semester.semester_id,
+        semester_id: props.semesterId || $semester.semester_id,
         q: options.value.searchQuery,
         page: options.value.page,
         per_page: options.value.itemsPerPage,
@@ -81,11 +85,17 @@ watch(
     options.value.page = 1
   }
 )
+watch(
+  () => props.semesterId,
+  () => {
+    options.value.page = 1
+  }
+)
 watch(props, async () => {
   if (props.isTabActive == 'Mata Evaluasi Rapor') {
     await fetchData()
   }
-})
+}, { deep: true })
 </script>
 <template>
   <div>

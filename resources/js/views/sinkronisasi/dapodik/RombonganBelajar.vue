@@ -11,7 +11,15 @@ const props = defineProps({
   tokenDapodik: {
     type: String,
     default: '',
-  }
+  },
+  semesterId: {
+    type: String,
+    default: '',
+  },
+  isBackwardConfirmed: {
+    type: Boolean,
+    default: true,
+  },
 })
 const headers = [
   {
@@ -72,7 +80,7 @@ const fetchData = async () => {
     const response = await useApi(createUrl('/sinkronisasi/rombongan-belajar', {
       query: {
         sekolah_id: $user.sekolah_id,
-        semester_id: $semester.semester_id,
+        semester_id: props.semesterId || $semester.semester_id,
         q: options.value.searchQuery,
         page: options.value.page,
         per_page: options.value.itemsPerPage,
@@ -104,6 +112,7 @@ const handleMatev = (rombongan_belajar_id, nama_kelas) => {
   matevRapor(rombongan_belajar_id, nama_kelas)
 }
 const handleKirim = (rombongan_belajar_id, nama_kelas) => {
+  if (!props.isBackwardConfirmed) return
   isLoadingDialogVisible.value = true
   kirimNilai(rombongan_belajar_id, nama_kelas)
 }
@@ -129,7 +138,7 @@ const kirimNilai = async (rombongan_belajar_id, nama_kelas) => {
       rombongan_belajar_id: rombongan_belajar_id,
       nama_kelas: nama_kelas,
       npsn: $sekolah.npsn,
-      semester_id: $semester.semester_id,
+      semester_id: props.semesterId || $semester.semester_id,
       url_dapodik: props.urlDapodik,
       token_dapodik: props.tokenDapodik,
     },
@@ -154,6 +163,12 @@ watch(options, async () => {
 }, { deep: true });
 watch(
   () => options.value.searchQuery,
+  () => {
+    options.value.page = 1
+  }
+)
+watch(
+  () => props.semesterId,
   () => {
     options.value.page = 1
   }
@@ -210,7 +225,12 @@ watch(props, async () => {
       </template>
       <template #item.nilai="{ item }">
         <template v-if="item.matev">
-          <VBtn color="primary" size="small" @click="handleKirim(item.rombongan_belajar_id, item.nama)">
+          <VBtn
+            color="primary"
+            size="small"
+            :disabled="!props.isBackwardConfirmed"
+            @click="handleKirim(item.rombongan_belajar_id, item.nama)"
+          >
             <VIcon start icon="tabler-database" />Kirim Data
           </VBtn>
         </template>

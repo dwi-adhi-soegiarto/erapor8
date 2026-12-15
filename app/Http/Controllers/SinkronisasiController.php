@@ -299,7 +299,23 @@ class SinkronisasiController extends Controller
         ];
         return response()->json($data);
     }
+    private function invalidSemesterResponse(?string $semesterId)
+    {
+        if (!preg_match('/^\d{5}$/', (string) $semesterId)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Format semester_id tidak valid (harus 5 digit, contoh: 20252).',
+            ], 422);
+        }
+
+        return null;
+    }
+
     public function rombongan_belajar(){
+        if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
+            return $invalid;
+        }
         $data = RombonganBelajar::where(function($query){
             $query->whereIn('jenis_rombel', [1, 16]);
             $query->where('semester_id', request()->semester_id);
@@ -478,10 +494,69 @@ class SinkronisasiController extends Controller
         }
     }
     public function kirim_nilai(){
+        if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
+            return $invalid;
+        }
         $user = auth()->user();
-        $updater_id = getUpdaterID($user->sekolah_id, $user->sekolah->npsn, request()->semester_id, $user->email);
-        $insert = 0;
-        $nilai = 0;
+        $semesterId = (string) request()->semester_id;
+        $npsn = (string) (request()->npsn ?: ($user->sekolah->npsn ?? ''));
+        $urlDapodik = rtrim((string) request()->url_dapodik, '/');
+        $tokenDapodik = (string) request()->token_dapodik;
+        $updater_id = getUpdaterID($user->sekolah_id, $npsn, $semesterId, $user->email);
+
+        try {
+            $preflight = Http::withToken($tokenDapodik)
+                ->timeout(15)
+                ->get($urlDapodik.'/WebService/getRombonganBelajar?npsn='.$npsn.'&semester_id='.$semesterId);
+
+            if (!$preflight->successful()) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Pre-flight check Dapodik gagal (HTTP '.$preflight->status().') untuk semester '.$semesterId.'.',
+                    'matev_success' => 0,
+                    'matev_failed' => 0,
+                    'nilai_success' => 0,
+                    'nilai_failed' => 0,
+                ]);
+            }
+
+            $preflightBody = $preflight->json();
+            if (is_array($preflightBody) && array_key_exists('rows', $preflightBody) && is_array($preflightBody['rows'])) {
+                $foundRombel = collect($preflightBody['rows'])->contains(function ($row) {
+                    return is_array($row) && ($row['rombongan_belajar_id'] ?? null) === request()->rombongan_belajar_id;
+                });
+
+                if (!$foundRombel) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Rombel Tidak Ditemukan!',
+                        'text' => 'Kelas '.request()->nama_kelas.' tidak ditemukan di Dapodik pada semester '.$semesterId.'. Pastikan semester tujuan sesuai.',
+                        'matev_success' => 0,
+                        'matev_failed' => 0,
+                        'nilai_success' => 0,
+                        'nilai_failed' => 0,
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Gagal terkoneksi ke Web Services Dapodik saat verifikasi rombel: '.$e->getMessage(),
+                'message' => $e->getMessage(),
+                'matev_success' => 0,
+                'matev_failed' => 0,
+                'nilai_success' => 0,
+                'nilai_failed' => 0,
+            ]);
+        }
+
+        $matevSuccess = 0;
+        $matevFailed = 0;
+        $nilaiSuccess = 0;
+        $nilaiFailed = 0;
+        $errors = [];
         $all_response = [];
         try {
             $matev_rapor = MatevRapor::with(['pembelajaran' => function($query){
@@ -490,86 +565,128 @@ class SinkronisasiController extends Controller
                 $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
             })->get();
             foreach($matev_rapor as $matev){
-                $insert++;
                 $insert_matev = $matev->toArray();
                 unset($insert_matev['status'], $insert_matev['pembelajaran']);
                 $insert_matev['last_update'] = Carbon::now()->addHour(6);
                 $insert_matev['last_sync'] = Carbon::now()->addMinutes(330);
                 $insert_matev['updater_id'] = $updater_id;
                 $insert_matev['nm_mata_evaluasi'] = Str::limit($matev->nm_mata_evaluasi, 40);
-                $response = Http::withToken(request()->token_dapodik)->post(request()->url_dapodik.'/WebService/postMatevRapor?npsn='.request()->npsn.'&semester_id='.request()->semester_id, $insert_matev);
-                if($response->successful()){
+
+                try {
+                    $response = Http::withToken($tokenDapodik)
+                        ->timeout(20)
+                        ->post($urlDapodik.'/WebService/postMatevRapor?npsn='.$npsn.'&semester_id='.$semesterId, $insert_matev);
+                    $all_response[] = $response;
+
                     $matev_dapo = $response->object();
-                    if($matev_dapo->success){
-                        $matev->status = 1;
-                        $matev->save();
-                        $params = [];
-                        if($matev->pembelajaran->all_nilai_akhir_pengetahuan->count()){
-                            foreach($matev->pembelajaran->all_nilai_akhir_pengetahuan as $nilai_akhir){
-                                $params[] = [
-                                    'nilai_id' => $nilai_akhir->nilai_akhir_id,
-                                    'id_evaluasi' => $matev->id_evaluasi,
-                                    'anggota_rombel_id' => $nilai_akhir->anggota_rombel_id,
-                                    'nilai_kognitif_angka' => $nilai_akhir->nilai,
-                                    //'a_beku' => 1,
-                                    'create_date' => Carbon::now()->timezone('UTC')->subHour(),
-                                    'last_update' => Carbon::now()->timezone('UTC'),
-                                    'soft_delete' => 0,
-                                    'last_sync' => Carbon::now()->timezone('UTC')->subMinutes(30),
-                                    'updater_id' => $updater_id,
-                                ];
-                            }
-                        } else {
-                            foreach($matev->pembelajaran->all_nilai_akhir_kurmer as $nilai_akhir){
-                                $params[] = [
-                                    'nilai_id' => $nilai_akhir->nilai_akhir_id,
-                                    'id_evaluasi' => $matev->id_evaluasi,
-                                    'anggota_rombel_id' => $nilai_akhir->anggota_rombel_id,
-                                    'nilai_kognitif_angka' => $nilai_akhir->nilai,
-                                    //'ket_kognitif' => $deskripsi,
-                                    //'a_beku' => 1,
-                                    'create_date' => Carbon::now()->timezone('UTC')->subHour(),
-                                    'last_update' => Carbon::now()->timezone('UTC'),
-                                    'soft_delete' => 0,
-                                    'last_sync' => Carbon::now()->timezone('UTC')->subMinutes(30),
-                                    'updater_id' => $updater_id,
-                                ];
-                            }
+                    $isMatevOk = $response->successful() && $matev_dapo && ($matev_dapo->success ?? false);
+                    if (!$isMatevOk) {
+                        $matevFailed++;
+                        $msg = $matev_dapo->message ?? ('HTTP '.$response->status());
+                        if (count($errors) < 10) {
+                            $errors[] = 'Matev '.$matev->nm_mata_evaluasi.': '.$msg;
                         }
-                        if(count($params)){
-                            foreach($params as $param){
-                                $kirim_nilai = Http::withToken(request()->token_dapodik)->post(request()->url_dapodik.'/WebService/postNilai?npsn='.request()->npsn.'&semester_id='.request()->semester_id.'&table=rapor', $param);
-                                if($kirim_nilai->successful()){
-                                    $nilai_dapo = $kirim_nilai->object();
-                                    if($nilai_dapo->success){
-                                        $nilai++;
-                                    }
+                        continue;
+                    }
+
+                    $matevSuccess++;
+                    $matev->status = 1;
+                    $matev->save();
+
+                    $params = [];
+                    $nilaiRows = $matev->pembelajaran?->all_nilai_akhir_pengetahuan?->count()
+                        ? $matev->pembelajaran->all_nilai_akhir_pengetahuan
+                        : ($matev->pembelajaran?->all_nilai_akhir_kurmer ?? collect());
+
+                    foreach($nilaiRows as $nilai_akhir){
+                        $params[] = [
+                            'nilai_id' => $nilai_akhir->nilai_akhir_id,
+                            'id_evaluasi' => $matev->id_evaluasi,
+                            'anggota_rombel_id' => $nilai_akhir->anggota_rombel_id,
+                            'nilai_kognitif_angka' => $nilai_akhir->nilai,
+                            'create_date' => Carbon::now()->timezone('UTC')->subHour(),
+                            'last_update' => Carbon::now()->timezone('UTC'),
+                            'soft_delete' => 0,
+                            'last_sync' => Carbon::now()->timezone('UTC')->subMinutes(30),
+                            'updater_id' => $updater_id,
+                        ];
+                    }
+
+                    foreach($params as $param){
+                        try {
+                            $kirim_nilai = Http::withToken($tokenDapodik)
+                                ->timeout(20)
+                                ->post($urlDapodik.'/WebService/postNilai?npsn='.$npsn.'&semester_id='.$semesterId.'&table=rapor', $param);
+                            $nilai_dapo = $kirim_nilai->object();
+                            if ($kirim_nilai->successful() && $nilai_dapo && ($nilai_dapo->success ?? false)) {
+                                $nilaiSuccess++;
+                            } else {
+                                $nilaiFailed++;
+                                $msg = $nilai_dapo->message ?? ('HTTP '.$kirim_nilai->status());
+                                if (count($errors) < 10) {
+                                    $errors[] = 'Nilai '.$matev->nm_mata_evaluasi.': '.$msg;
                                 }
+                            }
+                        } catch (\Throwable $ne) {
+                            $nilaiFailed++;
+                            if (count($errors) < 10) {
+                                $errors[] = 'Nilai '.$matev->nm_mata_evaluasi.': '.$ne->getMessage();
                             }
                         }
                     }
+                } catch (\Throwable $me) {
+                    $matevFailed++;
+                    if (count($errors) < 10) {
+                        $errors[] = 'Matev '.$matev->nm_mata_evaluasi.': '.$me->getMessage();
+                    }
                 }
-                $all_response[] = $response;
             }
-        } catch (\Exception $e){
-            $data = [
+        } catch (\Throwable $e){
+            return response()->json([
                 'color' => 'error',
                 'title' => 'Gagal!',
-                'text' => 'Gagal terkoneksi ke Web Services Dapodik. Silahkan periksa kembali isian Anda!',
+                'text' => 'Gagal terkoneksi ke Web Services Dapodik: '.$e->getMessage(),
                 'message' => $e->getMessage(),
-            ];
-            return response()->json($data);
+                'matev_success' => $matevSuccess,
+                'matev_failed' => $matevFailed,
+                'nilai_success' => $nilaiSuccess,
+                'nilai_failed' => $nilaiFailed,
+                'errors' => $errors,
+            ]);
         }
-        $data = [
-            'color' => 'success',
-            'title' => 'Berhasil!',
-            'text' => $insert.' Mata Evaluasi dan '.$nilai.' Nilai Akhir berhasil di kirim dari kelas '.request()->nama_kelas.'!',
+
+        $color = 'success';
+        $title = 'Berhasil!';
+        if ($matevSuccess === 0 && ($matevFailed > 0 || $nilaiFailed > 0)) {
+            $color = 'error';
+            $title = 'Gagal!';
+        } elseif ($matevFailed > 0 || $nilaiFailed > 0) {
+            $color = 'warning';
+            $title = 'Sebagian Berhasil';
+        }
+
+        $text = $matevSuccess.' Mata Evaluasi dan '.$nilaiSuccess.' Nilai Akhir berhasil dikirim dari kelas '.request()->nama_kelas.' (semester '.$semesterId.').';
+        if ($matevFailed > 0 || $nilaiFailed > 0) {
+            $text .= ' Gagal: '.$matevFailed.' Mata Evaluasi, '.$nilaiFailed.' Nilai.';
+        }
+
+        return response()->json([
+            'color' => $color,
+            'title' => $title,
+            'text' => $text,
+            'matev_success' => $matevSuccess,
+            'matev_failed' => $matevFailed,
+            'nilai_success' => $nilaiSuccess,
+            'nilai_failed' => $nilaiFailed,
+            'errors' => $errors,
             'request' => request()->all(),
             'all_response' => $all_response,
-        ];
-        return response()->json($data);
+        ]);
     }
     public function get_matev_rapor(){
+        if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
+            return $invalid;
+        }
         $data = MatevRapor::withWhereHas('pembelajaran', function($query){
             $query->where('semester_id', request()->semester_id);
             $query->where('sekolah_id', request()->sekolah_id);
@@ -666,9 +783,57 @@ class SinkronisasiController extends Controller
         } catch (\Throwable $th) {
             $body = ['message' => $th->getMessage()];
         }
+        $sekolahId = (string) request()->sekolah_id;
+        $requestedSemesterId = (string) (request()->semester_id ?? '');
+
+        $rombelCounts = DB::table('rombongan_belajar')
+            ->select('semester_id', DB::raw('COUNT(*) as rombel_count'))
+            ->where('sekolah_id', $sekolahId)
+            ->whereIn('jenis_rombel', [1, 16])
+            ->whereNull('deleted_at')
+            ->groupBy('semester_id')
+            ->pluck('rombel_count', 'semester_id');
+
+        $matevCounts = DB::table('dapodik.matev_rapor as mr')
+            ->join('rombongan_belajar as rb', 'rb.rombongan_belajar_id', '=', 'mr.rombongan_belajar_id')
+            ->select('rb.semester_id', DB::raw('COUNT(*) as matev_count'))
+            ->where('rb.sekolah_id', $sekolahId)
+            ->whereIn('rb.jenis_rombel', [1, 16])
+            ->whereNull('rb.deleted_at')
+            ->whereNull('mr.deleted_at')
+            ->groupBy('rb.semester_id')
+            ->pluck('matev_count', 'semester_id');
+
+        $activeSemester = Semester::where('periode_aktif', 1)->orderByDesc('semester_id')->first();
+        $activeSemesterId = $activeSemester ? (string) $activeSemester->semester_id : $requestedSemesterId;
+
+        $allowedSemesterIds = collect($rombelCounts->keys()->all())
+            ->merge(array_filter([$activeSemesterId, $requestedSemesterId]))
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $semesters = Semester::whereIn('semester_id', $allowedSemesterIds)
+            ->orderByDesc('semester_id')
+            ->get(['semester_id', 'nama', 'periode_aktif'])
+            ->map(function ($sem) use ($rombelCounts, $matevCounts) {
+                $sid = (string) $sem->semester_id;
+                return [
+                    'semester_id' => $sid,
+                    'nama' => $sem->nama,
+                    'periode_aktif' => (int) $sem->periode_aktif,
+                    'rombel_count' => (int) ($rombelCounts[$sid] ?? 0),
+                    'matev_count' => (int) ($matevCounts[$sid] ?? 0),
+                ];
+            })
+            ->values();
+
         $data = [
             'url_dapodik' => $url_dapodik,
             'token_dapodik' => $token_dapodik,
+            'active_semester_id' => $activeSemesterId,
+            'semesters' => $semesters,
             'rombel_erapor' => [],
             'rombel_dapodik' => [],
             'matev_dapodik' => [],

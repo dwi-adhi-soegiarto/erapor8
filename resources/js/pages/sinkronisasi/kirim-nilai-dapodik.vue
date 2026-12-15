@@ -24,6 +24,20 @@ const form = ref({
 })
 const dapodik = ref()
 const getLoad = ref('')
+const selectedSemesterId = ref(String($semester.semester_id))
+const activeSemesterId = ref(String($semester.semester_id))
+const semesters = ref([])
+const backwardConfirmed = ref(false)
+const isBackwardMode = computed(() => String(selectedSemesterId.value) !== String(activeSemesterId.value))
+const isBackwardAllowed = computed(() => !isBackwardMode.value || backwardConfirmed.value)
+const selectedSemesterMeta = computed(() => semesters.value.find(s => String(s.semester_id) === String(selectedSemesterId.value)) || null)
+const semesterOptions = computed(() => semesters.value.map(s => ({
+  value: String(s.semester_id),
+  title: `${s.nama}${s.periode_aktif ? ' (Aktif)' : ''} — ${s.rombel_count} rombel, ${s.matev_count} matev`,
+})))
+watch(selectedSemesterId, () => {
+  backwardConfirmed.value = false
+})
 const fetchData = async () => {
   loadingBody.value = true;
   try {
@@ -44,6 +58,16 @@ const fetchData = async () => {
     form.value.url_dapodik = getData.url_dapodik
     form.value.token_dapodik = getData.token_dapodik
     dapodik.value = getData.dapodik
+    if (getData.active_semester_id) {
+      activeSemesterId.value = String(getData.active_semester_id)
+    }
+    if (Array.isArray(getData.semesters)) {
+      semesters.value = getData.semesters
+      const exists = semesters.value.some(s => String(s.semester_id) === String(selectedSemesterId.value))
+      if (!exists && activeSemesterId.value) {
+        selectedSemesterId.value = activeSemesterId.value
+      }
+    }
   } catch (error) {
     console.error(error);
   } finally {
@@ -162,11 +186,56 @@ const confirmDialog = () => {
       </template>
       <template v-else>
         <VCardText class="mt-4">
-          <VAlert color="warning">
+          <VAlert color="warning" class="mb-4">
             <h2 class="mt-4 mb-4 text-white">Informasi Penting</h2>
             <p>Prioritaskan pengiriman nilai semester pada tingkat akhir, nilai rapor 5 semester untuk siswa kelas 12
               dan
               7 semester untuk siswa kelas 13 ke Dapodik</p>
+          </VAlert>
+          <VRow class="align-center mb-2">
+            <VCol cols="12" md="6">
+              <AppSelect
+                v-model="selectedSemesterId"
+                label="Semester Pengiriman Nilai"
+                :items="semesterOptions"
+                item-title="title"
+                item-value="value"
+                placeholder="Pilih Semester"
+              />
+            </VCol>
+          </VRow>
+          <VAlert
+            v-if="selectedSemesterMeta && selectedSemesterMeta.rombel_count === 0"
+            color="info"
+            variant="tonal"
+            class="mb-4"
+          >
+            <strong>Data Rombel Tidak Ditemukan:</strong> Tidak ada data rombongan belajar e-Rapor pada semester
+            <strong>{{ selectedSemesterMeta.nama }}</strong> (sekolah mungkin belum menggunakan e-Rapor pada semester ini).
+          </VAlert>
+          <VAlert
+            v-else-if="selectedSemesterMeta && selectedSemesterMeta.matev_count === 0"
+            color="info"
+            variant="tonal"
+            class="mb-4"
+          >
+            <strong>Mata Evaluasi Belum Tersedia:</strong> Rombel ditemukan pada semester
+            <strong>{{ selectedSemesterMeta.nama }}</strong>, tetapi belum ada Mata Evaluasi Rapor yang di-generate.
+            Silakan klik <strong>Generate</strong> pada rombel terkait terlebih dahulu.
+          </VAlert>
+          <VAlert v-if="isBackwardMode" color="warning" variant="tonal" class="mb-4">
+            <div class="font-weight-bold mb-1">Mode Pengiriman Semester Lampau (Backward) Aktif ({{ selectedSemesterMeta?.nama || selectedSemesterId }})</div>
+            <p class="mb-2">
+              Pastikan Dapodik lokal juga memiliki data rombel &amp; anggota rombel untuk semester ini.
+              <strong>Disclaimer:</strong> Meskipun nilai berhasil masuk ke Dapodik lokal, belum tentu diterima di server
+              pusat karena kebijakan/policy dan cut-off periode yang berlaku.
+            </p>
+            <VCheckbox
+              v-model="backwardConfirmed"
+              label="Saya memahami risiko &amp; disclaimer di atas dan tetap ingin mengirim nilai semester lampau ini ke Dapodik lokal."
+              density="compact"
+              hide-details
+            />
           </VAlert>
         </VCardText>
         <VTabs v-model="currentTab" grow @update:model-value="changeTab">
@@ -176,11 +245,16 @@ const confirmDialog = () => {
         </VTabs>
         <VWindow v-model="currentTab">
           <VWindowItem value="Rombongan Belajar">
-            <RombonganBelajar v-model:isTabActive="getLoad" :url-dapodik="form.url_dapodik"
-              :token-dapodik="form.token_dapodik" />
+            <RombonganBelajar
+              v-model:isTabActive="getLoad"
+              :url-dapodik="form.url_dapodik"
+              :token-dapodik="form.token_dapodik"
+              :semester-id="selectedSemesterId"
+              :is-backward-confirmed="isBackwardAllowed"
+            />
           </VWindowItem>
           <VWindowItem value="Mata Evaluasi Rapor">
-            <MatevRapor v-model:isTabActive="getLoad" />
+            <MatevRapor v-model:isTabActive="getLoad" :semester-id="selectedSemesterId" />
           </VWindowItem>
         </VWindow>
       </template>
