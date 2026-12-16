@@ -28,11 +28,15 @@ const pembelajaran_pilihan = ref([])
 const textDialog = ref('')
 const confirmAction = ref('status')
 const loadingBulkPkl = ref(false)
+const loadingBulkSubMapel = ref(false)
 const isConfirmDialogVisible = ref(false)
 const isNotifVisible = ref(false)
 const loadingBtn = ref([])
 const hasPklPembelajaran = computed(() =>
   Array.isArray(pembelajaran.value) && pembelajaran.value.some(item => Number(item.mata_pelajaran_id) === 800001000)
+)
+const hasSubMapelPembelajaran = computed(() =>
+  Array.isArray(pembelajaran.value) && pembelajaran.value.some(item => item.has_sub_mapel === true)
 )
 const notif = ref({
   color: '',
@@ -129,38 +133,54 @@ const askBulkGeneratePkl = () => {
   textDialog.value = 'Seluruh nilai PKL yang sudah diinput pembimbing di rombongan belajar ini akan di-generate'
   isConfirmDialogVisible.value = true
 }
+const askBulkGenerateSubMapel = () => {
+  confirmAction.value = 'bulk-sub-mapel'
+  textDialog.value = 'Seluruh nilai sub-mapel di rombongan belajar ini akan digenerate ke mata pelajaran induknya'
+  isConfirmDialogVisible.value = true
+}
+const runBulkGenerate = async (endpoint, loadingRef, fallbackError) => {
+  if (!rombel.value?.rombongan_belajar_id) {
+    return
+  }
+  loadingRef.value = true
+  try {
+    await $api(endpoint, {
+      method: 'POST',
+      body: {
+        rombongan_belajar_id: rombel.value.rombongan_belajar_id,
+      },
+      onResponse({ response }) {
+        let getData = response._data
+        isNotifVisible.value = true
+        notif.value = {
+          color: getData?.color || (response.ok ? 'success' : 'error'),
+          title: getData?.title || (response.ok ? 'Berhasil!' : 'Gagal!'),
+          text: getData?.text || getData?.message || 'Terjadi kesalahan saat memproses permintaan.',
+        }
+      },
+    })
+  } catch (error) {
+    console.error(error)
+    isNotifVisible.value = true
+    notif.value = {
+      color: 'error',
+      title: 'Gagal!',
+      text: fallbackError,
+    }
+  } finally {
+    loadingRef.value = false
+  }
+}
 const confirmDialog = async (val) => {
   if (confirmAction.value === 'bulk-pkl') {
-    if (!val || !rombel.value?.rombongan_belajar_id) {
-      return
+    if (val) {
+      await runBulkGenerate('/dashboard/generate-nilai-pkl-bulk', loadingBulkPkl, 'Terjadi kesalahan saat generate nilai PKL.')
     }
-    loadingBulkPkl.value = true
-    try {
-      await $api('/dashboard/generate-nilai-pkl-bulk', {
-        method: 'POST',
-        body: {
-          rombongan_belajar_id: rombel.value.rombongan_belajar_id,
-        },
-        onResponse({ response }) {
-          let getData = response._data
-          isNotifVisible.value = true
-          notif.value = {
-            color: getData?.color || (response.ok ? 'success' : 'error'),
-            title: getData?.title || (response.ok ? 'Berhasil!' : 'Gagal!'),
-            text: getData?.text || getData?.message || 'Terjadi kesalahan saat memproses permintaan.',
-          }
-        },
-      })
-    } catch (error) {
-      console.error(error)
-      isNotifVisible.value = true
-      notif.value = {
-        color: 'error',
-        title: 'Gagal!',
-        text: 'Terjadi kesalahan saat generate nilai PKL.',
-      }
-    } finally {
-      loadingBulkPkl.value = false
+    return
+  }
+  if (confirmAction.value === 'bulk-sub-mapel') {
+    if (val) {
+      await runBulkGenerate('/dashboard/generate-nilai-sub-mapel-bulk', loadingBulkSubMapel, 'Terjadi kesalahan saat generate nilai sub-mapel.')
     }
     return
   }
@@ -221,6 +241,16 @@ const refreshNilai = () => {
                   @click="askBulkGeneratePkl"
                 >
                   Generate Nilai PKL
+                </VBtn>
+                <VBtn
+                  v-if="rombel && hasSubMapelPembelajaran"
+                  size="small"
+                  color="secondary"
+                  :loading="loadingBulkSubMapel"
+                  :disabled="loadingBulkSubMapel"
+                  @click="askBulkGenerateSubMapel"
+                >
+                  Generate Nilai Sub-Mapel
                 </VBtn>
                 <div class="d-flex align-center text-disabled text-subtitle-2">Status Penilaian di Rombongan Belajar ini :
                   &nbsp;&nbsp;&nbsp;

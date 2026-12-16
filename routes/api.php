@@ -51,6 +51,7 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('/detil-penilaian', [DashboardController::class, 'detil_penilaian']);
         Route::post('/generate-nilai', [DashboardController::class, 'generate_nilai']);
         Route::post('/generate-nilai-pkl-bulk', [DashboardController::class, 'generate_nilai_pkl_bulk']);
+        Route::post('/generate-nilai-sub-mapel-bulk', [DashboardController::class, 'generate_nilai_sub_mapel_bulk']);
     });
     Route::group(['prefix' => 'sinkronisasi'], function () {
         Route::get('/', [SinkronisasiController::class, 'index']);

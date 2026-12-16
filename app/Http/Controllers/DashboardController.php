@@ -489,7 +489,10 @@ class DashboardController extends Controller
                $query->whereHas('nilai_pkl', function($query){
                   $query->whereColumn('nilai_pkl.pkl_id', 'pd_pkl.pkl_id');
                });
-            }
+            },
+            'tema as sub_mapel_count' => function($query){
+               $query->where('mata_pelajaran_id', '!=', '800001000');
+            },
           ])->orderBy('mata_pelajaran_id')->get();
          $no = 1;
          $result = [];
@@ -512,6 +515,7 @@ class DashboardController extends Controller
                'semester_id' => $item->semester_id,
                'pd_pkl_count' => $item->pd_pkl_count,
                'pd_pkl_dinilai' => $item->pd_pkl_dinilai,
+               'has_sub_mapel' => (string) $item->mata_pelajaran_id !== '800001000' && is_null($item->induk_pembelajaran_id) && (int) $item->sub_mapel_count > 0,
             ];
          }
          return response()->json([
@@ -557,7 +561,10 @@ class DashboardController extends Controller
                $query->whereHas('nilai_pkl', function($query){
                   $query->whereColumn('nilai_pkl.pkl_id', 'pd_pkl.pkl_id');
                });
-            }
+            },
+            'tema as sub_mapel_count' => function($query){
+               $query->where('mata_pelajaran_id', '!=', '800001000');
+            },
           ])->orderBy('mata_pelajaran_id')->get();
          $no = 1;
          $result = [];
@@ -580,6 +587,7 @@ class DashboardController extends Controller
                'semester_id' => $item->semester_id,
                'pd_pkl_count' => $item->pd_pkl_count,
                'pd_pkl_dinilai' => $item->pd_pkl_dinilai,
+               'has_sub_mapel' => (string) $item->mata_pelajaran_id !== '800001000' && is_null($item->induk_pembelajaran_id) && (int) $item->sub_mapel_count > 0,
             ];
          }
          /*$pembelajaran_pilihan = Pembelajaran::where(function($query){
@@ -963,198 +971,7 @@ class DashboardController extends Controller
             'desc' => $res['desc'],
          ];
       } else {
-      $pembelajaran->load([
-         'rombongan_belajar' => function($query){
-            $query->with(['pd' => function($query){
-               $query->orderBy('nama');
-               $query->with([
-                  'nilai_akhir' => function($query){
-                     $query->where('pembelajaran_id', request()->pembelajaran_id);
-                     $query->where('kompetensi_id', 99);
-                  },
-                  'nilai_akhir_induk' => function($query){
-                     $query->where('pembelajaran_id', request()->pembelajaran_id);
-                  },
-                  'nilai_akhir_kurmer' => function($query){
-                     $query->where('pembelajaran_id', request()->pembelajaran_id);
-                  },
-                  'nilai_akhir_pengetahuan' => function($query){
-                     $query->where('pembelajaran_id', request()->pembelajaran_id);
-                  },
-                  'deskripsi_mapel' => function($query){
-                     $query->where('pembelajaran_id', request()->pembelajaran_id);
-                     $query->where('asal', 0);
-                  },
-               ]);
-            }]);
-         },
-      ]);
-         $sub_mapel = Pembelajaran::has('all_nilai_akhir_kurmer')->where('induk_pembelajaran_id', request()->pembelajaran_id)->get();
-         $nilai_akhir_induk = [];
-         $deskripsi_pengetahuan_induk = [];
-         $deskripsi_keterampilan_induk = [];
-         foreach($pembelajaran->rombongan_belajar->pd as $pd){
-            $nilai_akhir = [];
-            $deskripsi = [];
-            if($pd->nilai_akhir){
-               $nilai_akhir_induk[$pd->peserta_didik_id] = $pd->nilai_akhir->nilai;
-            } else {
-               if(!$pd->nilai_akhir->where('kompetensi_id', 99)->first()){
-                  $pd->nilai_akhir->kompetensi_id = 99;
-                  $pd->nilai_akhir->nilai = $pd->nilai_akhir_induk->nilai;
-                  $pd->nilai_akhir->save();
-               }
-               $nilai_akhir_induk[$pd->peserta_didik_id] = $pd->nilai_akhir->where('kompetensi_id', 99)->first()?->nilai;
-            }
-            $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = NULL;
-            $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = NULL;
-            if($pd->deskripsi_mapel){
-               $first = $pd->deskripsi_mapel->where(function($query) use ($pd, $pembelajaran){
-                  $query->whereHas('anggota_rombel', function($query) use ($pd){
-                     $query->where('peserta_didik_id', $pd->peserta_didik_id);
-                  });
-                  $query->where('asal', 1);
-                  $query->where('pembelajaran_id', $pembelajaran->pembelajaran_id);
-               })->first();
-               if(!$first){
-                  $anggota = AnggotaRombel::where(function($query) use ($pd, $pembelajaran){
-                     $query->where('peserta_didik_id', $pd->peserta_didik_id);
-                     $query->where('rombongan_belajar_id', $pembelajaran->rombongan_belajar_id);
-                  })->first();
-                  $this->save_desk(1, $anggota, [
-                     'pengetahuan' => $pd->deskripsi_mapel->deskripsi_pengetahuan,
-                     'keterampilan' => $pd->deskripsi_mapel->deskripsi_keterampilan,
-                  ]);
-                  $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = $pd->deskripsi_mapel->deskripsi_pengetahuan;
-                  $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = $pd->deskripsi_mapel->deskripsi_keterampilan;
-               } else {
-                  $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = $first->deskripsi_pengetahuan;
-                  $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = $first->deskripsi_keterampilan;
-               }
-            }
-         }
-         $nilai_akhir_sub = [];
-         $deskripsi_sub = [];
-         $sub_id = [];
-         foreach($sub_mapel as $sub){
-            $data_pd = PesertaDidik::withWhereHas('anggota_rombel', function($query){
-                  $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
-               })->with([
-                  'nilai_akhir_kurmer' => function($query) use ($sub){
-                     $query->where('pembelajaran_id', $sub->pembelajaran_id);
-                  },
-                  'nilai_akhir_pengetahuan' => function($query) use ($sub){
-                     $query->where('pembelajaran_id', $sub->pembelajaran_id);
-                  },
-                  'deskripsi_mapel' => function($query) use ($sub){
-                     $query->where('pembelajaran_id', $sub->pembelajaran_id);
-                     $query->where('asal', 0);
-                  },
-            ])->orderByRaw('LOWER(nama) ASC')->get();
-            foreach($data_pd as $pd){
-               $nilai_akhir = [];
-               $deskripsi = [];
-               $nilai_akhir[$sub->pembelajaran_id][$pd->peserta_didik_id] = ($pd->nilai_akhir_kurmer) ? $pd->nilai_akhir_kurmer->nilai : 0;
-               $deskripsi[$sub->pembelajaran_id][$pd->peserta_didik_id] = [];
-               if($pd->deskripsi_mapel){
-                  $deskripsi[$sub->pembelajaran_id][$pd->peserta_didik_id] = [$pd->deskripsi_mapel->deskripsi_pengetahuan, $pd->deskripsi_mapel->deskripsi_keterampilan];
-               }
-               $nilai_akhir_sub[$pd->peserta_didik_id][] = [
-                  'pembelajaran_id' => $sub->pembelajaran_id,
-                  'peserta_didik_id' => $pd->peserta_didik_id,
-                  'nilai' => ($pd->nilai_akhir_kurmer) ? $pd->nilai_akhir_kurmer->nilai : 0,
-                  'deskripsi_pengetahuan' => ($pd->deskripsi_mapel) ? $pd->deskripsi_mapel->deskripsi_pengetahuan : NULL,
-                  'deskripsi_keterampilan' => ($pd->deskripsi_mapel) ? $pd->deskripsi_mapel->deskripsi_keterampilan : NULL,
-               ];
-               $deskripsi_sub[] = $deskripsi;
-            }
-         }
-         $nilai_sub = [];
-         foreach($nilai_akhir_sub as $peserta_didik_id => $nilai_akhir){
-            $arr_nilai = Str::of(collect($nilai_akhir)->implode('nilai', ','))->explode(',');
-            $merged_nilai = $arr_nilai->merge([$nilai_akhir_induk[$peserta_didik_id]]);
-            $filtered_pengetahuan = collect($nilai_akhir)->filter(function ($value) {
-               return !is_null($value['deskripsi_pengetahuan']);
-            });
-            $filtered_keterampilan = collect($nilai_akhir)->filter(function ($value) {
-               return !is_null($value['deskripsi_keterampilan']);
-            });
-            $deskripsi_pengetahuan = NULL;
-            if($filtered_pengetahuan->count()){
-               $deskripsi_pengetahuan = collect($nilai_akhir)->implode('deskripsi_pengetahuan', '. ');
-            }
-            $deskripsi_keterampilan = NULL;
-            if($filtered_keterampilan->count()){
-               $deskripsi_keterampilan = collect($nilai_akhir)->implode('deskripsi_keterampilan', '. ');
-            }
-            /*
-            */
-            /*$deskripsi_pengetahuan = $deskripsi_pengetahuan_induk[$peserta_didik_id];
-            $deskripsi_pengetahuan_sub = NULL;
-            if($filtered_pengetahuan->count()){
-               $deskripsi_pengetahuan_sub = collect($nilai_akhir)->implode('deskripsi_pengetahuan', ', ');
-            }
-            if($deskripsi_pengetahuan){
-               if($deskripsi_pengetahuan_sub){
-                  $deskripsi_pengetahuan.'. '.$deskripsi_pengetahuan_sub;
-               }
-            }
-
-            $deskripsi_keterampilan = $deskripsi_keterampilan_induk[$peserta_didik_id];
-            $deskripsi_keterampilan_sub = NULL;
-            if($filtered_keterampilan->count()){
-               $deskripsi_keterampilan_sub = collect($nilai_akhir)->implode('deskripsi_keterampilan', ', ');
-            }
-            if($deskripsi_keterampilan){
-               if($deskripsi_keterampilan_sub){
-                  $deskripsi_keterampilan.'. '.$deskripsi_keterampilan_sub;
-               }
-            }*/
-            $nilai_sub[$peserta_didik_id] = [
-               'nilai' => number_format($merged_nilai->avg(), 0),
-               'deskripsi_pengetahuan' => $deskripsi_pengetahuan,
-               //$deskripsi_pengetahuan_induk[$peserta_didik_id].'. '.collect($nilai_akhir)->implode('deskripsi_pengetahuan', ','),
-               'deskripsi_keterampilan' => $deskripsi_keterampilan,
-               //$deskripsi_keterampilan_induk[$peserta_didik_id].'. '.collect($nilai_akhir)->implode('deskripsi_keterampilan', ','),
-            ];
-         }
-         foreach($nilai_sub as $pd_id => $akhir){
-            $anggota = AnggotaRombel::with(['nilai_akhir_mapel' => function($query){
-               $query->where('pembelajaran_id', request()->pembelajaran_id);
-            }])->where('peserta_didik_id', $pd_id)->where('rombongan_belajar_id', request()->rombongan_belajar_id)->first();
-            if($anggota){
-               if($akhir['deskripsi_pengetahuan'] || $akhir['deskripsi_keterampilan']){
-                  $deskripsi_pengetahuan = NULL;
-                  if($deskripsi_pengetahuan_induk[$pd_id]){
-                     if($akhir['deskripsi_pengetahuan']){
-                        $deskripsi_pengetahuan = $deskripsi_pengetahuan_induk[$pd_id].'. '.$akhir['deskripsi_pengetahuan'];
-                     }
-                  }
-                  $deskripsi_keterampilan = $deskripsi_keterampilan_induk[$pd_id];
-                  if($deskripsi_keterampilan){
-                     if($akhir['deskripsi_keterampilan']){
-                        $deskripsi_keterampilan.'. '.$akhir['deskripsi_keterampilan'];
-                     }
-                  }
-                  $this->save_desk(0, $anggota, [
-                     'pengetahuan' => $deskripsi_pengetahuan,
-                     'keterampilan' => $deskripsi_keterampilan,
-                  ]);
-               }
-               NilaiAkhir::updateOrCreate(
-                  [
-                     'sekolah_id' => $anggota->sekolah_id,
-                     'pembelajaran_id' => request()->pembelajaran_id,
-                     'anggota_rombel_id' => $anggota->anggota_rombel_id,
-                     'kompetensi_id' => 4,
-                  ],
-                  [
-                     'nilai' => number_format($akhir['nilai'], 0),
-                     'last_sync' => now()->subDays(30),
-                  ]
-               );
-            }
-         }
+         $this->generateSingleSubMapelPembelajaran($pembelajaran);
          $data = [
             'color' => 'success',
             'title' => 'Berhasil!',
@@ -1163,12 +980,278 @@ class DashboardController extends Controller
       }
       return response()->json($data);
    }
-   private function save_desk($asal, $anggota, $deskripsi){
+
+   public function generate_nilai_sub_mapel_bulk(){
+      request()->validate([
+         'rombongan_belajar_id' => 'required|string',
+      ]);
+
+      $pembelajaranList = Pembelajaran::where('rombongan_belajar_id', request()->rombongan_belajar_id)
+         ->where('mata_pelajaran_id', '!=', '800001000')
+         ->whereNull('induk_pembelajaran_id')
+         ->whereNotNull('kelompok_id')
+         ->whereNotNull('no_urut')
+         ->whereHas('tema', function($query){
+            $query->where('mata_pelajaran_id', '!=', '800001000');
+         })
+         ->orderBy('no_urut')
+         ->get();
+
+      if($pembelajaranList->isEmpty()){
+         return response()->json([
+            'color' => 'warning',
+            'title' => 'Perhatian!',
+            'text' => 'Tidak ada mata pelajaran yang memiliki sub-mapel di rombongan belajar ini.',
+            'generated_count' => 0,
+            'skipped_count' => 0,
+            'skipped_mapel' => [],
+         ]);
+      }
+
+      $generatedCount = 0;
+      $skippedMapel = [];
+
+      foreach($pembelajaranList as $item){
+         $res = $this->generateSingleSubMapelPembelajaran($item);
+         if($res['generated']){
+            $generatedCount++;
+         } else {
+            $skippedMapel[] = $item->nama_mata_pelajaran;
+         }
+      }
+
+      if($generatedCount === 0){
+         return response()->json([
+            'color' => 'warning',
+            'title' => 'Perhatian!',
+            'text' => 'Belum ada nilai akhir pada sub-mapel yang dapat digenerate.',
+            'generated_count' => 0,
+            'skipped_count' => count($skippedMapel),
+            'skipped_mapel' => $skippedMapel,
+         ]);
+      }
+
+      $text = "Nilai Sub-Mapel berhasil digenerate untuk {$generatedCount} mata pelajaran.";
+      $color = 'success';
+      $title = 'Berhasil!';
+      if(count($skippedMapel) > 0){
+         $color = 'warning';
+         $title = 'Sebagian Berhasil!';
+         $text .= ' Dilewati (' . count($skippedMapel) . ' mapel belum ada nilai sub-mapel): ' . implode(', ', $skippedMapel) . '.';
+      }
+
+      return response()->json([
+         'color' => $color,
+         'title' => $title,
+         'text' => $text,
+         'generated_count' => $generatedCount,
+         'skipped_count' => count($skippedMapel),
+         'skipped_mapel' => $skippedMapel,
+      ]);
+   }
+
+   private function generateSingleSubMapelPembelajaran(Pembelajaran $pembelajaran): array
+   {
+      $pembelajaranId = $pembelajaran->pembelajaran_id;
+      $rombonganBelajarId = $pembelajaran->rombongan_belajar_id;
+
+      $sub_mapel = Pembelajaran::has('all_nilai_akhir_kurmer')
+         ->where('induk_pembelajaran_id', $pembelajaranId)
+         ->where('mata_pelajaran_id', '!=', '800001000')
+         ->get();
+
+      if($sub_mapel->isEmpty()){
+         return ['generated' => false];
+      }
+
+      $pembelajaran->load([
+         'rombongan_belajar' => function($query) use ($pembelajaranId){
+            $query->with(['pd' => function($query) use ($pembelajaranId){
+               $query->orderBy('nama');
+               $query->with([
+                  'nilai_akhir' => function($query) use ($pembelajaranId){
+                     $query->where('pembelajaran_id', $pembelajaranId);
+                     $query->where('kompetensi_id', 99);
+                  },
+                  'nilai_akhir_induk' => function($query) use ($pembelajaranId){
+                     $query->where('pembelajaran_id', $pembelajaranId);
+                  },
+                  'nilai_akhir_kurmer' => function($query) use ($pembelajaranId){
+                     $query->where('pembelajaran_id', $pembelajaranId);
+                  },
+                  'nilai_akhir_pengetahuan' => function($query) use ($pembelajaranId){
+                     $query->where('pembelajaran_id', $pembelajaranId);
+                  },
+                  'deskripsi_mapel' => function($query) use ($pembelajaranId){
+                     $query->where('pembelajaran_id', $pembelajaranId);
+                     $query->where('asal', 0);
+                  },
+               ]);
+            }]);
+         },
+      ]);
+
+      $nilai_akhir_induk = [];
+      $deskripsi_pengetahuan_induk = [];
+      $deskripsi_keterampilan_induk = [];
+      foreach($pembelajaran->rombongan_belajar->pd as $pd){
+         if($pd->nilai_akhir){
+            $nilai_akhir_induk[$pd->peserta_didik_id] = $pd->nilai_akhir->nilai;
+         } elseif($pd->nilai_akhir_induk) {
+            $anggotaInduk = AnggotaRombel::where('peserta_didik_id', $pd->peserta_didik_id)
+               ->where('rombongan_belajar_id', $rombonganBelajarId)
+               ->first();
+            if($anggotaInduk){
+               NilaiAkhir::updateOrCreate(
+                  [
+                     'sekolah_id' => $anggotaInduk->sekolah_id,
+                     'pembelajaran_id' => $pembelajaranId,
+                     'anggota_rombel_id' => $anggotaInduk->anggota_rombel_id,
+                     'kompetensi_id' => 99,
+                  ],
+                  [
+                     'nilai' => $pd->nilai_akhir_induk->nilai,
+                     'last_sync' => now()->subDays(30),
+                  ]
+               );
+            }
+            $nilai_akhir_induk[$pd->peserta_didik_id] = $pd->nilai_akhir_induk->nilai;
+         } else {
+            $nilai_akhir_induk[$pd->peserta_didik_id] = NULL;
+         }
+
+         $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = NULL;
+         $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = NULL;
+         if($pd->deskripsi_mapel){
+            $anggota = AnggotaRombel::where('peserta_didik_id', $pd->peserta_didik_id)
+               ->where('rombongan_belajar_id', $rombonganBelajarId)
+               ->first();
+            if($anggota){
+               $existingAsal1 = DeskripsiMataPelajaran::where('anggota_rombel_id', $anggota->anggota_rombel_id)
+                  ->where('pembelajaran_id', $pembelajaranId)
+                  ->where('asal', 1)
+                  ->first();
+               if(!$existingAsal1){
+                  $this->save_desk(1, $anggota, [
+                     'pengetahuan' => $pd->deskripsi_mapel->deskripsi_pengetahuan,
+                     'keterampilan' => $pd->deskripsi_mapel->deskripsi_keterampilan,
+                  ], $pembelajaranId);
+                  $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = $pd->deskripsi_mapel->deskripsi_pengetahuan;
+                  $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = $pd->deskripsi_mapel->deskripsi_keterampilan;
+               } else {
+                  $deskripsi_pengetahuan_induk[$pd->peserta_didik_id] = $existingAsal1->deskripsi_pengetahuan;
+                  $deskripsi_keterampilan_induk[$pd->peserta_didik_id] = $existingAsal1->deskripsi_keterampilan;
+               }
+            }
+         }
+      }
+
+      $nilai_akhir_sub = [];
+      foreach($sub_mapel as $sub){
+         $data_pd = PesertaDidik::withWhereHas('anggota_rombel', function($query) use ($rombonganBelajarId){
+               $query->where('rombongan_belajar_id', $rombonganBelajarId);
+            })->with([
+               'nilai_akhir_kurmer' => function($query) use ($sub){
+                  $query->where('pembelajaran_id', $sub->pembelajaran_id);
+               },
+               'nilai_akhir_pengetahuan' => function($query) use ($sub){
+                  $query->where('pembelajaran_id', $sub->pembelajaran_id);
+               },
+               'deskripsi_mapel' => function($query) use ($sub){
+                  $query->where('pembelajaran_id', $sub->pembelajaran_id);
+                  $query->where('asal', 0);
+               },
+         ])->orderByRaw('LOWER(nama) ASC')->get();
+         foreach($data_pd as $pd){
+            $nilai_akhir_sub[$pd->peserta_didik_id][] = [
+               'pembelajaran_id' => $sub->pembelajaran_id,
+               'peserta_didik_id' => $pd->peserta_didik_id,
+               'nilai' => ($pd->nilai_akhir_kurmer) ? $pd->nilai_akhir_kurmer->nilai : 0,
+               'deskripsi_pengetahuan' => ($pd->deskripsi_mapel) ? $pd->deskripsi_mapel->deskripsi_pengetahuan : NULL,
+               'deskripsi_keterampilan' => ($pd->deskripsi_mapel) ? $pd->deskripsi_mapel->deskripsi_keterampilan : NULL,
+            ];
+         }
+      }
+
+      $nilai_sub = [];
+      foreach($nilai_akhir_sub as $peserta_didik_id => $nilai_akhir){
+         $arr_nilai = Str::of(collect($nilai_akhir)->implode('nilai', ','))->explode(',');
+         $merged_nilai = $arr_nilai->merge([$nilai_akhir_induk[$peserta_didik_id] ?? null])
+            ->filter(fn($val) => !is_null($val) && $val !== '');
+
+         $filtered_pengetahuan = collect($nilai_akhir)->filter(function ($value) {
+            return !is_null($value['deskripsi_pengetahuan']);
+         });
+         $filtered_keterampilan = collect($nilai_akhir)->filter(function ($value) {
+            return !is_null($value['deskripsi_keterampilan']);
+         });
+         $deskripsi_pengetahuan = NULL;
+         if($filtered_pengetahuan->count()){
+            $deskripsi_pengetahuan = $filtered_pengetahuan->implode('deskripsi_pengetahuan', '. ');
+         }
+         $deskripsi_keterampilan = NULL;
+         if($filtered_keterampilan->count()){
+            $deskripsi_keterampilan = $filtered_keterampilan->implode('deskripsi_keterampilan', '. ');
+         }
+
+         $nilai_sub[$peserta_didik_id] = [
+            'nilai' => $merged_nilai->count() ? number_format($merged_nilai->avg(), 0) : 0,
+            'deskripsi_pengetahuan' => $deskripsi_pengetahuan,
+            'deskripsi_keterampilan' => $deskripsi_keterampilan,
+         ];
+      }
+
+      foreach($nilai_sub as $pd_id => $akhir){
+         $anggota = AnggotaRombel::with(['nilai_akhir_mapel' => function($query) use ($pembelajaranId){
+            $query->where('pembelajaran_id', $pembelajaranId);
+         }])->where('peserta_didik_id', $pd_id)->where('rombongan_belajar_id', $rombonganBelajarId)->first();
+         if($anggota){
+            if($akhir['deskripsi_pengetahuan'] || $akhir['deskripsi_keterampilan']){
+               $deskripsi_pengetahuan = $deskripsi_pengetahuan_induk[$pd_id] ?? NULL;
+               if($deskripsi_pengetahuan){
+                  if($akhir['deskripsi_pengetahuan']){
+                     $deskripsi_pengetahuan = $deskripsi_pengetahuan.'. '.$akhir['deskripsi_pengetahuan'];
+                  }
+               } else {
+                  $deskripsi_pengetahuan = $akhir['deskripsi_pengetahuan'];
+               }
+               $deskripsi_keterampilan = $deskripsi_keterampilan_induk[$pd_id] ?? NULL;
+               if($deskripsi_keterampilan){
+                  if($akhir['deskripsi_keterampilan']){
+                     $deskripsi_keterampilan = $deskripsi_keterampilan.'. '.$akhir['deskripsi_keterampilan'];
+                  }
+               } else {
+                  $deskripsi_keterampilan = $akhir['deskripsi_keterampilan'];
+               }
+               $this->save_desk(0, $anggota, [
+                  'pengetahuan' => $deskripsi_pengetahuan,
+                  'keterampilan' => $deskripsi_keterampilan,
+               ], $pembelajaranId);
+            }
+            NilaiAkhir::updateOrCreate(
+               [
+                  'sekolah_id' => $anggota->sekolah_id,
+                  'pembelajaran_id' => $pembelajaranId,
+                  'anggota_rombel_id' => $anggota->anggota_rombel_id,
+                  'kompetensi_id' => 4,
+               ],
+               [
+                  'nilai' => number_format($akhir['nilai'], 0),
+                  'last_sync' => now()->subDays(30),
+               ]
+            );
+         }
+      }
+
+      return ['generated' => true];
+   }
+
+   private function save_desk($asal, $anggota, $deskripsi, $pembelajaranId = null){
       DeskripsiMataPelajaran::updateOrCreate(
          [
             'sekolah_id' => $anggota->sekolah_id,
             'anggota_rombel_id' => $anggota->anggota_rombel_id,
-            'pembelajaran_id' => request()->pembelajaran_id,
+            'pembelajaran_id' => $pembelajaranId ?? request()->pembelajaran_id,
             'asal' => $asal,
          ],
          [
