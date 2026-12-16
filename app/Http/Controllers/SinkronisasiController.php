@@ -1260,11 +1260,28 @@ class SinkronisasiController extends Controller
 
     private function findSchoolAdminUser(string $sekolahId, ?string $fallbackEmail = null): ?User
     {
-        $adminUser = User::where('sekolah_id', $sekolahId)
+        $baseQuery = fn () => User::where('sekolah_id', $sekolahId)
+            ->orderByRaw("CASE WHEN name = 'Administrator' THEN 0 ELSE 1 END")
+            ->orderByDesc('last_sync')
+            ->orderBy('created_at');
+
+        // Prioritize pure 'admin' accounts (exclude Penguji UKK / dual-role accounts that also carry 'user', 'guru', 'siswa', 'tu')
+        $adminUser = $baseQuery()
             ->whereHas('roles', function ($q) {
                 $q->where('name', 'admin');
             })
+            ->whereDoesntHave('roles', function ($q) {
+                $q->whereIn('name', ['user', 'guru', 'siswa', 'tu', 'ptk']);
+            })
             ->first();
+
+        if (!$adminUser) {
+            $adminUser = $baseQuery()
+                ->whereHas('roles', function ($q) {
+                    $q->where('name', 'admin');
+                })
+                ->first();
+        }
 
         if (!$adminUser) {
             $adminUser = User::where('sekolah_id', $sekolahId)
