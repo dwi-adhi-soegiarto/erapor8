@@ -26,9 +26,14 @@ const rombel_pilihan = ref()
 const pembelajaran = ref([])
 const pembelajaran_pilihan = ref([])
 const textDialog = ref('')
+const confirmAction = ref('status')
+const loadingBulkPkl = ref(false)
 const isConfirmDialogVisible = ref(false)
 const isNotifVisible = ref(false)
 const loadingBtn = ref([])
+const hasPklPembelajaran = computed(() =>
+  Array.isArray(pembelajaran.value) && pembelajaran.value.some(item => Number(item.mata_pelajaran_id) === 800001000)
+)
 const notif = ref({
   color: '',
   title: '',
@@ -111,6 +116,7 @@ const detil = async (item) => {
   })
 }
 const changeStatus = (val) => {
+  confirmAction.value = 'status'
   if (val) {
     textDialog.value = 'Penilaian akan di aktifkan'
   } else {
@@ -118,7 +124,47 @@ const changeStatus = (val) => {
   }
   isConfirmDialogVisible.value = true
 }
+const askBulkGeneratePkl = () => {
+  confirmAction.value = 'bulk-pkl'
+  textDialog.value = 'Seluruh nilai PKL yang sudah diinput pembimbing di rombongan belajar ini akan di-generate'
+  isConfirmDialogVisible.value = true
+}
 const confirmDialog = async (val) => {
+  if (confirmAction.value === 'bulk-pkl') {
+    if (!val || !rombel.value?.rombongan_belajar_id) {
+      return
+    }
+    loadingBulkPkl.value = true
+    try {
+      await $api('/dashboard/generate-nilai-pkl-bulk', {
+        method: 'POST',
+        body: {
+          rombongan_belajar_id: rombel.value.rombongan_belajar_id,
+        },
+        onResponse({ response }) {
+          let getData = response._data
+          isNotifVisible.value = true
+          notif.value = {
+            color: getData?.color || (response.ok ? 'success' : 'error'),
+            title: getData?.title || (response.ok ? 'Berhasil!' : 'Gagal!'),
+            text: getData?.text || getData?.message || 'Terjadi kesalahan saat memproses permintaan.',
+          }
+        },
+      })
+    } catch (error) {
+      console.error(error)
+      isNotifVisible.value = true
+      notif.value = {
+        color: 'error',
+        title: 'Gagal!',
+        text: 'Terjadi kesalahan saat generate nilai PKL.',
+      }
+    } finally {
+      loadingBulkPkl.value = false
+    }
+    return
+  }
+
   if (!val) {
     status_penilaian.value = !status_penilaian.value
   }
@@ -165,10 +211,22 @@ const refreshNilai = () => {
           <VCardItem class="pb-4">
             <VCardTitle>{{ cardTitleAlt }}</VCardTitle>
             <template #append v-if="cardSubTitle">
-              <div class="d-flex align-center text-disabled text-subtitle-2">Status Penilaian di Rombongan Belajar ini :
-                &nbsp;&nbsp;&nbsp;
-                <VSwitch v-model="status_penilaian" :label="`${status_penilaian ? 'Aktif' : 'Non Aktif'}`"
-                  @update:model-value="changeStatus" />
+              <div class="d-flex flex-wrap align-center gap-4">
+                <VBtn
+                  v-if="rombel && hasPklPembelajaran"
+                  size="small"
+                  color="primary"
+                  :loading="loadingBulkPkl"
+                  :disabled="loadingBulkPkl"
+                  @click="askBulkGeneratePkl"
+                >
+                  Generate Nilai PKL
+                </VBtn>
+                <div class="d-flex align-center text-disabled text-subtitle-2">Status Penilaian di Rombongan Belajar ini :
+                  &nbsp;&nbsp;&nbsp;
+                  <VSwitch v-model="status_penilaian" :label="`${status_penilaian ? 'Aktif' : 'Non Aktif'}`"
+                    @update:model-value="changeStatus" />
+                </div>
               </div>
             </template>
           </VCardItem>

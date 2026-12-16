@@ -1489,4 +1489,352 @@ class PklPembimbingFilterTest extends TestCase
         $this->assertContains($f['pbMatematika']->pembelajaran_id, $pembelajaranIds);
         $this->assertNotContains($pbJawa->pembelajaran_id, $pembelajaranIds);
     }
+
+    public function test_pkl_prefix_mismatch_between_nama_mapel_and_judul_akt_pd_works_in_dudi_and_dashboard(): void
+    {
+        $f = $this->createPklFixture();
+        $semester = Semester::find($f['semesterId']);
+
+        // Guru Indah memiliki 2 pembelajaran PKL di rombel yang sama tanpa awalan "PKL_"
+        // (Pancasila & KIK), sedangkan di Dapodik judul_akt_pd memakai awalan "PKL_"
+        // (PKL_Pancasila & PKL_KIK).
+        $pbPancasila = $f['pbMatematika']->replicate();
+        $pbPancasila->pembelajaran_id = (string) Str::uuid();
+        $pbPancasila->guru_id = $f['guruIda']->guru_id;
+        $pbPancasila->guru_pengajar_id = null;
+        $pbPancasila->nama_mata_pelajaran = 'Pancasila';
+        $pbPancasila->no_urut = 91;
+        $pbPancasila->save();
+
+        $pbKik = $f['pbMatematika']->replicate();
+        $pbKik->pembelajaran_id = (string) Str::uuid();
+        $pbKik->guru_id = $f['guruIda']->guru_id;
+        $pbKik->guru_pengajar_id = null;
+        $pbKik->nama_mata_pelajaran = 'KIK';
+        $pbKik->no_urut = 92;
+        $pbKik->save();
+
+        // Hapus pembelajaran Matematika milik Ida agar fokus 2 mapel ini saja
+        $f['pbMatematika']->delete();
+
+        $aktKik = $f['akt1']->replicate();
+        $aktKik->akt_pd_id = (string) Str::uuid();
+        $aktKik->judul_akt_pd = 'PKL_KIK';
+        $aktKik->sk_tugas = 'SK-KIK-01';
+        $aktKik->save();
+
+        $bimbingKik = \App\Models\BimbingPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $bimbingKik->bimbing_pd_id = (string) Str::uuid();
+        $bimbingKik->id_bimb_pd = (string) Str::uuid();
+        $bimbingKik->akt_pd_id = $aktKik->akt_pd_id;
+        $bimbingKik->guru_id = $f['guruIda']->guru_id;
+        $bimbingKik->save();
+
+        $anggotaKik = \App\Models\AnggotaAktPd::where('akt_pd_id', $f['akt1']->akt_pd_id)->first()->replicate();
+        $anggotaKik->anggota_akt_pd_id = (string) Str::uuid();
+        $anggotaKik->id_ang_akt_pd = (string) Str::uuid();
+        $anggotaKik->akt_pd_id = $aktKik->akt_pd_id;
+        $anggotaKik->peserta_didik_id = $f['pdErna']->peserta_didik_id;
+        $anggotaKik->save();
+
+        // Update akt_pd milik pklIda (yang sudah punya pklIda + pdErna + nilai) menjadi PKL_Pancasila
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update([
+            'judul_akt_pd' => 'PKL_Pancasila',
+        ]);
+
+        // Buat rencana PKL_KIK untuk Ida + Erna
+        $pklKik = PraktikKerjaLapangan::create([
+            'pkl_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $aktKik->akt_pd_id,
+            'tanggal_mulai' => '2026-07-15',
+            'tanggal_selesai' => '2026-12-31',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur KIK',
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $f['pdErna']->peserta_didik_id,
+            'pkl_id' => $pklKik->pkl_id,
+        ]);
+
+        $userIda = User::create([
+            'name' => 'Ida Prefix PKL',
+            'email' => 'ida.prefix.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'last_sync' => now(),
+        ]);
+        $userIda->addRole('guru', $semester->nama);
+        $userIda->addRole('pembimbing', $semester->nama);
+
+        // 1. Perencanaan: get-dudi & get-akt-pd harus menemukan DUDI/PKS PKL_KIK & PKL_Pancasila
+        $resDudi = $this->actingAs($userIda)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'dudi',
+            'guru_id' => $f['guruIda']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resDudi->assertStatus(200);
+        $this->assertNotEmpty($resDudi->json());
+
+        // 2. Beranda Guru: Pancasila & KIK harus menampilkan pd_pkl_count = 1
+        $resDash = $this->actingAs($userIda)->postJson('/api/dashboard', [
+            'periode_aktif' => $semester->nama,
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'guru_id' => $f['guruIda']->guru_id,
+        ]);
+        $resDash->assertStatus(200);
+        $byMapel = collect($resDash->json('pembelajaran'))->keyBy('pembelajaran_id');
+        $this->assertSame(1, $byMapel->get($pbPancasila->pembelajaran_id)['pd_pkl_count'] ?? null);
+        $this->assertSame(1, $byMapel->get($pbKik->pembelajaran_id)['pd_pkl_count'] ?? null);
+
+        // 3. Detil Penilaian untuk KIK harus mengembalikan siswa PKL_KIK
+        $resDetil = $this->actingAs($userIda)->postJson('/api/dashboard/detil-penilaian', [
+            'pembelajaran_id' => $pbKik->pembelajaran_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resDetil->assertStatus(200);
+        $this->assertSame(
+            [$f['pdErna']->peserta_didik_id],
+            collect($resDetil->json('data_siswa'))->pluck('peserta_didik_id')->all()
+        );
+
+        // 4. Fallback: jika judul_akt_pd sama sekali berbeda (mis. "PKL AK_KK"),
+        // get-dudi & get-akt-pd tetap fallback ke bimbing_pd agar guru tidak terkunci.
+        AktPd::where('akt_pd_id', $aktKik->akt_pd_id)->update(['judul_akt_pd' => 'PKL AK_KK']);
+        AktPd::where('akt_pd_id', $f['pklIda']->akt_pd_id)->update(['judul_akt_pd' => 'PKL AK_UMUM']);
+        $resFallbackDudi = $this->actingAs($userIda)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'dudi',
+            'guru_id' => $f['guruIda']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $resFallbackDudi->assertStatus(200);
+        $this->assertNotEmpty($resFallbackDudi->json());
+
+        $fallbackDudiId = $resFallbackDudi->json()[0]['dudi_id'];
+        $resFallbackAkt = $this->actingAs($userIda)->postJson('/api/praktik-kerja-lapangan/get-data', [
+            'data' => 'akt-pd',
+            'guru_id' => $f['guruIda']->guru_id,
+            'semester_id' => $f['semesterId'],
+            'sekolah_id' => $f['sekolahId'],
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'dudi_id' => $fallbackDudiId,
+        ]);
+        $resFallbackAkt->assertStatus(200);
+        $this->assertNotEmpty($resFallbackAkt->json());
+    }
+
+    public function test_walas_dashboard_hides_pkl_with_zero_students(): void
+    {
+        $f = $this->createPklFixture();
+        $semester = Semester::find($f['semesterId']);
+
+        // Tambah mapel PKL tanpa siswa bimbingan (seperti PKL_Aswaja)
+        $pbKosong = $f['pbMatematika']->replicate();
+        $pbKosong->pembelajaran_id = (string) Str::uuid();
+        $pbKosong->guru_id = $f['guruIda']->guru_id;
+        $pbKosong->guru_pengajar_id = null;
+        $pbKosong->nama_mata_pelajaran = 'PKL_Aswaja';
+        $pbKosong->no_urut = 93;
+        $pbKosong->save();
+
+        // Tambah 1 mapel reguler (bukan 800001000) agar memastikan mapel reguler tetap tampil
+        $pbReguler = $f['pbMatematika']->replicate();
+        $pbReguler->pembelajaran_id = (string) Str::uuid();
+        $pbReguler->mata_pelajaran_id = 300110000;
+        $pbReguler->guru_id = $f['guruIda']->guru_id;
+        $pbReguler->guru_pengajar_id = null;
+        $pbReguler->nama_mata_pelajaran = 'Bahasa Indonesia';
+        $pbReguler->no_urut = 1;
+        $pbReguler->save();
+
+        $userWalas = User::create([
+            'name' => 'Walas Test',
+            'email' => 'walas.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['rombel']->guru_id,
+            'active' => 1,
+            'last_sync' => now(),
+        ]);
+
+        $res = $this->actingAs($userWalas)->postJson('/api/dashboard/wali', [
+            'periode_aktif' => $semester->nama,
+            'sekolah_id' => $f['sekolahId'],
+            'semester_id' => $f['semesterId'],
+            'guru_id' => $f['rombel']->guru_id,
+        ]);
+        $res->assertStatus(200);
+
+        $names = collect($res->json('pembelajaran'))->pluck('nama_mata_pelajaran')->all();
+        $this->assertContains('Bahasa Indonesia', $names);
+        $this->assertContains('Matematika', $names);
+        $this->assertContains('PKL_Mapil', $names);
+        $this->assertNotContains('PKL_Aswaja', $names);
+    }
+
+    public function test_walas_bulk_generate_nilai_pkl_generates_all_and_skips_missing_nilai_pkl(): void
+    {
+        $f = $this->createPklFixture();
+
+        // Hapus NilaiPkl default fixture untuk Zaki (48) agar rata-rata 86 & 90 = 88, dan tambah NilaiPkl untuk Erna (pklIda)
+        \App\Models\NilaiPkl::where('pkl_id', $f['pklWisnu']->pkl_id)->delete();
+        $tp = \App\Models\TujuanPembelajaran::first() ?? \App\Models\TujuanPembelajaran::create([
+            'tp_id' => (string) Str::uuid(),
+            'cp_id' => 1,
+            'kd_id' => null,
+            'pembelajaran_id' => $f['pbMapil']->pembelajaran_id,
+            'deskripsi' => 'TP PKL Test',
+        ]);
+        \App\Models\NilaiPkl::create([
+            'nilai_pkl_id' => (string) Str::uuid(),
+            'peserta_didik_id' => $f['pdZaki']->peserta_didik_id,
+            'pkl_id' => $f['pklWisnu']->pkl_id,
+            'tp_id' => $tp->tp_id,
+            'nilai' => 86,
+            'deskripsi' => 'Kompeten Mapil',
+        ]);
+        \App\Models\NilaiPkl::create([
+            'nilai_pkl_id' => (string) Str::uuid(),
+            'peserta_didik_id' => $f['pdZaki']->peserta_didik_id,
+            'pkl_id' => $f['pklWisnu']->pkl_id,
+            'tp_id' => $tp->tp_id,
+            'nilai' => 90,
+            'deskripsi' => 'Disiplin',
+        ]);
+        \App\Models\NilaiPkl::create([
+            'nilai_pkl_id' => (string) Str::uuid(),
+            'peserta_didik_id' => $f['pdErna']->peserta_didik_id,
+            'pkl_id' => $f['pklIda']->pkl_id,
+            'tp_id' => $tp->tp_id,
+            'nilai' => 84,
+            'deskripsi' => 'Kompeten Matematika',
+        ]);
+
+        // Tambah 1 mapel PKL lagi yang sudah punya rencana (pd_pkl) tetapi belum punya nilai_pkl
+        $pbBelumDinilai = $f['pbMatematika']->replicate();
+        $pbBelumDinilai->pembelajaran_id = (string) Str::uuid();
+        $pbBelumDinilai->guru_id = $f['guruIda']->guru_id;
+        $pbBelumDinilai->guru_pengajar_id = null;
+        $pbBelumDinilai->nama_mata_pelajaran = 'PKL_Agama';
+        $pbBelumDinilai->no_urut = 94;
+        $pbBelumDinilai->save();
+
+        $aktAgama = $f['akt1']->replicate();
+        $aktAgama->akt_pd_id = (string) Str::uuid();
+        $aktAgama->judul_akt_pd = 'PKL_Agama';
+        $aktAgama->sk_tugas = 'SK-AGAMA-01';
+        $aktAgama->save();
+
+        $pklAgama = PraktikKerjaLapangan::create([
+            'pkl_id' => (string) Str::uuid(),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['guruIda']->guru_id,
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+            'akt_pd_id' => $aktAgama->akt_pd_id,
+            'tanggal_mulai' => '2026-07-15',
+            'tanggal_selesai' => '2026-12-31',
+            'semester_id' => $f['semesterId'],
+            'instruktur' => 'Instruktur Agama',
+        ]);
+        PdPkl::create([
+            'peserta_didik_id' => $f['pdErna']->peserta_didik_id,
+            'pkl_id' => $pklAgama->pkl_id,
+        ]);
+
+        $userWalas = User::create([
+            'name' => 'Walas Bulk Test',
+            'email' => 'walas.bulk.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['rombel']->guru_id,
+            'active' => 1,
+            'last_sync' => now(),
+        ]);
+
+        $res = $this->actingAs($userWalas)->postJson('/api/dashboard/generate-nilai-pkl-bulk', [
+            'rombongan_belajar_id' => $f['rombel']->rombongan_belajar_id,
+        ]);
+        $res->assertStatus(200);
+        $this->assertSame('warning', $res->json('color'));
+        $this->assertSame(2, $res->json('generated_count'));
+        $this->assertSame(1, $res->json('skipped_count'));
+        $this->assertContains('PKL_Agama', $res->json('skipped_mapel'));
+
+        // Pastikan NilaiAkhir PKL_Mapil (rata-rata 86 dan 90 = 88) tersimpan untuk Zaki
+        $anggotaZaki = \App\Models\AnggotaRombel::where('rombongan_belajar_id', $f['rombel']->rombongan_belajar_id)
+            ->where('peserta_didik_id', $f['pdZaki']->peserta_didik_id)
+            ->first();
+        $nilaiZaki = \App\Models\NilaiAkhir::where('pembelajaran_id', $f['pbMapil']->pembelajaran_id)
+            ->where('anggota_rombel_id', $anggotaZaki->anggota_rombel_id)
+            ->where('kompetensi_id', 4)
+            ->first();
+        $this->assertNotNull($nilaiZaki);
+        $this->assertSame(88, (int) $nilaiZaki->nilai);
+
+        // Pastikan NilaiAkhir Matematika untuk Erna juga ikut ter-generate
+        $anggotaErna = \App\Models\AnggotaRombel::where('rombongan_belajar_id', $f['rombel']->rombongan_belajar_id)
+            ->where('peserta_didik_id', $f['pdErna']->peserta_didik_id)
+            ->first();
+        $nilaiErna = \App\Models\NilaiAkhir::where('pembelajaran_id', $f['pbMatematika']->pembelajaran_id)
+            ->where('anggota_rombel_id', $anggotaErna->anggota_rombel_id)
+            ->where('kompetensi_id', 4)
+            ->first();
+        $this->assertNotNull($nilaiErna);
+    }
+
+    public function test_generate_nilai_pkl_turunan_rolls_up_to_induk_pembelajaran(): void
+    {
+        $f = $this->createPklFixture();
+
+        // Jadikan pbMatematika sebagai induk, dan pbMapil sebagai turunan (induk_pembelajaran_id = pbMatematika)
+        $f['pbMapil']->induk_pembelajaran_id = $f['pbMatematika']->pembelajaran_id;
+        $f['pbMapil']->save();
+
+        $userWalas = User::create([
+            'name' => 'Walas Rollup Test',
+            'email' => 'walas.rollup.' . Str::random(6) . '@test.local',
+            'password' => bcrypt('password'),
+            'sekolah_id' => $f['sekolahId'],
+            'guru_id' => $f['rombel']->guru_id,
+            'active' => 1,
+            'last_sync' => now(),
+        ]);
+
+        $res = $this->actingAs($userWalas)->postJson('/api/dashboard/generate-nilai', [
+            'pembelajaran_id' => $f['pbMapil']->pembelajaran_id,
+        ]);
+        $res->assertStatus(200);
+        $this->assertSame('success', $res->json('color'));
+
+        $anggotaZaki = \App\Models\AnggotaRombel::where('rombongan_belajar_id', $f['rombel']->rombongan_belajar_id)
+            ->where('peserta_didik_id', $f['pdZaki']->peserta_didik_id)
+            ->first();
+
+        // Nilai & deskripsi harus tersimpan di turunan (pbMapil) sekaligus di induk (pbMatematika)
+        $nilaiTurunan = \App\Models\NilaiAkhir::where('pembelajaran_id', $f['pbMapil']->pembelajaran_id)
+            ->where('anggota_rombel_id', $anggotaZaki->anggota_rombel_id)
+            ->where('kompetensi_id', 4)
+            ->first();
+        $nilaiInduk = \App\Models\NilaiAkhir::where('pembelajaran_id', $f['pbMatematika']->pembelajaran_id)
+            ->where('anggota_rombel_id', $anggotaZaki->anggota_rombel_id)
+            ->where('kompetensi_id', 4)
+            ->first();
+        $descInduk = \App\Models\DeskripsiMataPelajaran::where('pembelajaran_id', $f['pbMatematika']->pembelajaran_id)
+            ->where('anggota_rombel_id', $anggotaZaki->anggota_rombel_id)
+            ->first();
+
+        $this->assertNotNull($nilaiTurunan);
+        $this->assertNotNull($nilaiInduk);
+        $this->assertSame((int) $nilaiTurunan->nilai, (int) $nilaiInduk->nilai);
+        $this->assertNotNull($descInduk);
+        $this->assertSame('Deskripsi Zaki', $descInduk->deskripsi_pengetahuan);
+    }
 }

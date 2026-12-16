@@ -50,6 +50,7 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('/status-penilaian', [DashboardController::class, 'status_penilaian']);
         Route::post('/detil-penilaian', [DashboardController::class, 'detil_penilaian']);
         Route::post('/generate-nilai', [DashboardController::class, 'generate_nilai']);
+        Route::post('/generate-nilai-pkl-bulk', [DashboardController::class, 'generate_nilai_pkl_bulk']);
     });
     Route::group(['prefix' => 'sinkronisasi'], function () {
         Route::get('/', [SinkronisasiController::class, 'index']);
@@ -205,5 +206,9 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
     Route::group(['prefix' => 'monitoring'], function () {
         Route::get('/', [MonitoringController::class, 'index']);
         Route::post('/get-data', [MonitoringController::class, 'get_data']);
+    });
+    Route::group(['prefix' => 'admin/lihat-leger'], function () {
+        Route::post('/rombel', [\App\Http\Controllers\LegerViewController::class, 'rombel']);
+        Route::post('/data', [\App\Http\Controllers\LegerViewController::class, 'data']);
     });
 });

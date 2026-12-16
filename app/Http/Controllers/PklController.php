@@ -103,12 +103,9 @@ class PklController extends Controller
         foreach ($effective->groupBy(fn ($item) => $item->rombongan_belajar_id . '|' . $item->guru_id) as $key => $items) {
             $first = $items->first();
             $totalForPair = $totalCounts->get($key, $items->count());
-            $juduls = $items->pluck('nama_mata_pelajaran')
-                ->filter(fn ($name) => $name && strtolower(trim($name)) !== 'praktik kerja lapangan')
-                ->map(fn ($name) => strtolower(trim($name)))
-                ->unique()
-                ->values()
-                ->all();
+            $juduls = $this->expandPklJudulCandidates(
+                $items->pluck('nama_mata_pelajaran')->all()
+            );
 
             $groups[] = [
                 'rombongan_belajar_id' => $first->rombongan_belajar_id,
@@ -123,6 +120,25 @@ class PklController extends Controller
             'groups' => $groups,
             'guru_ids' => array_values(array_unique(array_merge([$guruId], $dapodikGuruIds))),
         ];
+    }
+    private function expandPklJudulCandidates(array $names): array
+    {
+        $candidates = [];
+        foreach ($names as $name) {
+            $normalized = strtolower(trim((string) $name));
+            if ($normalized === '' || $normalized === 'praktik kerja lapangan') {
+                continue;
+            }
+            $base = preg_replace('/^pkl[\s_.:-]+/', '', $normalized);
+            $candidates[] = $normalized;
+            if ($base !== '') {
+                $candidates[] = $base;
+                $candidates[] = 'pkl_' . $base;
+                $candidates[] = 'pkl ' . $base;
+                $candidates[] = 'pkl-' . $base;
+            }
+        }
+        return array_values(array_unique($candidates));
     }
     private function applyEffectivePklScope($query, array $scope): void
     {
@@ -151,7 +167,7 @@ class PklController extends Controller
             }
         });
     }
-    private function applyEffectiveAktPdScope($query, array $scope): void
+    private function applyEffectiveAktPdScope($query, array $scope, bool $ignoreJudulFilter = false): void
     {
         if (!$scope['has_pembelajaran']) {
             $query->whereHas('bimbing_pd', function ($bimbingQuery) use ($scope) {
@@ -165,13 +181,13 @@ class PklController extends Controller
             return;
         }
 
-        $query->where(function ($outer) use ($scope) {
+        $query->where(function ($outer) use ($scope, $ignoreJudulFilter) {
             foreach ($scope['groups'] as $group) {
-                $outer->orWhere(function ($q) use ($group) {
+                $outer->orWhere(function ($q) use ($group, $ignoreJudulFilter) {
                     $q->whereHas('bimbing_pd', function ($bimbingQuery) use ($group) {
                         $bimbingQuery->where('guru_id', $group['guru_id']);
                     });
-                    if ($group['filter_by_judul']) {
+                    if (!$ignoreJudulFilter && $group['filter_by_judul']) {
                         $juduls = $group['juduls'];
                         $q->whereIn(\DB::raw('LOWER(akt_pd.judul_akt_pd)'), $juduls);
                     }
@@ -327,24 +343,41 @@ class PklController extends Controller
         })->orderBy('nama')->get();
         return $data;
     }
+    private function hasStrictAktPdMatch(array $scope): bool
+    {
+        return AktPd::where('sekolah_id', request()->sekolah_id)
+            ->whereHas('anggota_akt_pd', function ($query) {
+                $query->whereHas('anggota_rombel', function ($query) {
+                    $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
+                });
+            })
+            ->where(function ($query) use ($scope) {
+                $this->applyEffectiveAktPdScope($query, $scope, false);
+            })
+            ->exists();
+    }
     private function get_dudi(){
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = Dudi::where(function($query) use ($scope){
+        $ignoreJudulFilter = collect($scope['groups'])->contains('filter_by_judul', true)
+            && !$this->hasStrictAktPdMatch($scope);
+        $data = Dudi::where(function($query) use ($scope, $ignoreJudulFilter){
             $query->where('sekolah_id', request()->sekolah_id);
-            $query->whereHas('akt_pd', function($query) use ($scope){
+            $query->whereHas('akt_pd', function($query) use ($scope, $ignoreJudulFilter){
                 $query->whereHas('anggota_akt_pd', function($query){
                     $query->whereHas('anggota_rombel', function($query){
                         $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
                     });
                 });
-                $this->applyEffectiveAktPdScope($query, $scope);
+                $this->applyEffectiveAktPdScope($query, $scope, $ignoreJudulFilter);
             });
         })->orderBy('nama')->get();
         return $data;
     }
     private function get_akt_pd(){
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = AktPd::where(function($query) use ($scope){
+        $ignoreJudulFilter = collect($scope['groups'])->contains('filter_by_judul', true)
+            && !$this->hasStrictAktPdMatch($scope);
+        $data = AktPd::where(function($query) use ($scope, $ignoreJudulFilter){
             $query->where('sekolah_id', request()->sekolah_id);
             $query->whereHas('dudi', function($query){
                 $query->where('mou.dudi_id', request()->dudi_id);
@@ -354,7 +387,7 @@ class PklController extends Controller
                     $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
                 });
             });
-            $this->applyEffectiveAktPdScope($query, $scope);
+            $this->applyEffectiveAktPdScope($query, $scope, $ignoreJudulFilter);
         })->with(['pembimbing'])->orderBy('judul_akt_pd')->get();
         return $data;
     }
