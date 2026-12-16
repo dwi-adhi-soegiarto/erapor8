@@ -927,6 +927,9 @@ class SinkronisasiController extends Controller
         if (request()->table === 'cek_patch') {
             return $this->cekPatchFromSynchronizer();
         }
+        if (request()->table === 'cek_admin') {
+            return $this->cekAdminFromSynchronizer($items);
+        }
         if (request()->table === 'update_admin') {
             return $this->updateAdminFromSynchronizer($items);
         }
@@ -1245,6 +1248,7 @@ class SinkronisasiController extends Controller
             'capabilities' => [
                 'cek_count',
                 'cek_patch',
+                'cek_admin',
                 'update_admin',
                 'list_matev_pending',
                 'export_nilai_rombel',
@@ -1252,6 +1256,60 @@ class SinkronisasiController extends Controller
                 'nullable_pembelajaran_guru',
             ],
         ]);
+    }
+
+    private function findSchoolAdminUser(string $sekolahId, ?string $fallbackEmail = null): ?User
+    {
+        $adminUser = User::where('sekolah_id', $sekolahId)
+            ->whereHas('roles', function ($q) {
+                $q->where('name', 'admin');
+            })
+            ->first();
+
+        if (!$adminUser) {
+            $adminUser = User::where('sekolah_id', $sekolahId)
+                ->where('name', 'Administrator')
+                ->first();
+        }
+
+        if (!$adminUser && $fallbackEmail) {
+            $adminUser = User::where('sekolah_id', $sekolahId)
+                ->where('email', $fallbackEmail)
+                ->first();
+        }
+
+        return $adminUser;
+    }
+
+    /**
+     * Check whether the school Administrator account exists in e-Rapor without modifying it.
+     */
+    private function cekAdminFromSynchronizer($items)
+    {
+        try {
+            [, $sekolah, $errorResponse] = $this->verifySynchronizerSchoolOwnership($items);
+            if ($errorResponse) {
+                return $errorResponse;
+            }
+
+            $adminUser = $this->findSchoolAdminUser($sekolah->sekolah_id);
+
+            return response()->json([
+                'success' => true,
+                'exists' => (bool) $adminUser,
+                'email' => $adminUser?->email,
+                'name' => $adminUser?->name,
+                'last_sync' => $adminUser?->last_sync ? (string) $adminUser->last_sync : null,
+                'message' => $adminUser
+                    ? 'Akun Administrator e-Rapor ditemukan (' . $adminUser->email . ').'
+                    : 'Belum ada akun Administrator untuk sekolah ini di e-Rapor.',
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Terjadi kesalahan internal saat memeriksa akun Administrator e-Rapor: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -1283,23 +1341,7 @@ class SinkronisasiController extends Controller
         }
         $password = $this->normalizeDapodikPasswordHash($password);
 
-        $adminUser = User::where('sekolah_id', $sekolah->sekolah_id)
-            ->whereHas('roles', function ($q) {
-                $q->where('name', 'admin');
-            })
-            ->first();
-
-        if (!$adminUser) {
-            $adminUser = User::where('sekolah_id', $sekolah->sekolah_id)
-                ->where('name', 'Administrator')
-                ->first();
-        }
-
-        if (!$adminUser) {
-            $adminUser = User::where('sekolah_id', $sekolah->sekolah_id)
-                ->where('email', $email)
-                ->first();
-        }
+        $adminUser = $this->findSchoolAdminUser($sekolah->sekolah_id, $email);
 
         $emailTaken = User::where('email', $email)
             ->when($adminUser, fn ($q) => $q->where('user_id', '!=', $adminUser->user_id))
