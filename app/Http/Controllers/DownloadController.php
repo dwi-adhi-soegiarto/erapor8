@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use App\Models\RombonganBelajar;
 use App\Models\Pembelajaran;
@@ -21,6 +22,7 @@ use App\Exports\LeggerNilaiBulkExport;
 use App\Exports\LeggerAkhirExport;
 use App\Exports\LeggerAkhirBulkExport;
 use Maatwebsite\Excel\Facades\Excel;
+use Rap2hpoutre\FastExcel\FastExcel;
 
 class DownloadController extends Controller
 {

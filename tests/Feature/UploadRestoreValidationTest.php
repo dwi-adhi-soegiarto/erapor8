@@ -2,12 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\SettingController;
-use App\Services\BackupArchiveService;
-use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -23,15 +19,24 @@ class UploadRestoreValidationTest extends TestCase
         $zip->addFromString('database/PG_VERSION', '9.6');
         $zip->close();
 
+        $semester = \App\Models\Semester::where('periode_aktif', 1)->first();
+        $admin = $semester
+            ? \App\Models\User::whereHasRole(['admin'], $semester->nama)->first()
+            : null;
+        if (! $admin) {
+            @unlink($tmpZip);
+            $this->markTestSkipped('Tidak ada user admin di database untuk pengujian.');
+        }
+
         $uploadedFile = new UploadedFile($tmpZip, 'database.zip', 'application/zip', null, true);
-        $request = Request::create('/api/setting/upload-restore', 'POST', [], [], ['zip_file' => $uploadedFile]);
-        $this->app->instance('request', $request);
 
-        $controller = new SettingController();
-
-        $this->expectException(ValidationException::class);
         try {
-            $controller->upload_restore(app(BackupArchiveService::class));
+            $response = $this->actingAs($admin, 'sanctum')->postJson('/api/setting/upload-restore', [
+                'zip_file' => $uploadedFile,
+            ]);
+
+            $response->assertStatus(422)
+                ->assertJsonValidationErrors(['zip_file']);
         } finally {
             @unlink($tmpZip);
         }

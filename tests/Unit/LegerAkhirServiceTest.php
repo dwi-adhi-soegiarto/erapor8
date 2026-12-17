@@ -330,4 +330,132 @@ class LegerAkhirServiceTest extends TestCase
         $this->assertSame(84.0, $siswa['nilai_per_mapel'][$perkantoran['mata_pelajaran_id']]['per_semester']['20241']);
         $this->assertSame(85.0, $siswa['nilai_per_mapel'][$perkantoran['mata_pelajaran_id']]['per_semester']['20242']);
     }
+
+    public function test_merges_mapel_pilihan_with_prefix_rename_across_semesters_but_guards_same_semester_and_different_cores(): void
+    {
+        $service = new LegerAkhirService();
+
+        $entries = [
+            // Sem 3: "Program Pengolah Angka"
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20241',
+                'mata_pelajaran_id' => 'INF',
+                'nama_mata_pelajaran' => 'Program Pengolah Angka',
+                'kelompok_id' => 2,
+                'no_urut' => 9,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 85,
+            ],
+            // Sem 4 & 5: Berganti nama menjadi "Aplikasi Pengolah Angka"
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20242',
+                'mata_pelajaran_id' => 'INF',
+                'nama_mata_pelajaran' => 'Aplikasi Pengolah Angka',
+                'kelompok_id' => 2,
+                'no_urut' => 9,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 97,
+            ],
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20251',
+                'mata_pelajaran_id' => 'INF',
+                'nama_mata_pelajaran' => 'Aplikasi Pengolah Angka',
+                'kelompok_id' => 2,
+                'no_urut' => 9,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 76,
+            ],
+            // Guard: Inti mapel berbeda (Inggris vs Indonesia) tidak boleh digabung
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20241',
+                'mata_pelajaran_id' => 'BIG',
+                'nama_mata_pelajaran' => 'Bahasa Inggris Lanjut',
+                'kelompok_id' => 2,
+                'no_urut' => 10,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 80,
+            ],
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20242',
+                'mata_pelajaran_id' => 'BIN',
+                'nama_mata_pelajaran' => 'Bahasa Indonesia Lanjut',
+                'kelompok_id' => 2,
+                'no_urut' => 11,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 90,
+            ],
+        ];
+
+        $collected = $service->collectMapelAndScores($entries);
+
+        // 1 mapel gabungan (Aplikasi Pengolah Angka) + 2 mapel Bahasa = 3 mapel
+        $this->assertCount(3, $collected['mapel_list']);
+
+        $apa = collect($collected['mapel_list'])->firstWhere('nama_mata_pelajaran', 'Aplikasi Pengolah Angka');
+        $this->assertNotNull($apa);
+
+        $semesters = [
+            ['semester_id' => '20241', 'label' => 'Sem 3', 'nama' => 'Sem 3'],
+            ['semester_id' => '20242', 'label' => 'Sem 4', 'nama' => 'Sem 4'],
+            ['semester_id' => '20251', 'label' => 'Sem 5', 'nama' => 'Sem 5'],
+        ];
+        $students = [
+            [
+                'peserta_didik_id' => 'pd-1',
+                'nama' => 'ADE FINA',
+                'nisn' => '001',
+                'semester_ids' => ['20241', '20242', '20251'],
+                'scores' => $service->resolveRawScores($collected['raw_scores']['pd-1'] ?? []),
+                'nilai_pkl' => null,
+                'nilai_ukk' => null,
+            ],
+        ];
+
+        $aggregated = $service->aggregateLeggerData($students, $semesters, $collected['mapel_list']);
+        $siswa = $aggregated['siswa_list'][0];
+
+        // (85 + 97 + 76) / 3 = 258 / 3 = 86.0
+        $this->assertSame(86.0, $siswa['nilai_per_mapel'][$apa['mata_pelajaran_id']]['rata_rata']);
+        $this->assertSame(85.0, $siswa['nilai_per_mapel'][$apa['mata_pelajaran_id']]['per_semester']['20241']);
+        $this->assertSame(97.0, $siswa['nilai_per_mapel'][$apa['mata_pelajaran_id']]['per_semester']['20242']);
+        $this->assertSame(76.0, $siswa['nilai_per_mapel'][$apa['mata_pelajaran_id']]['per_semester']['20251']);
+
+        // Guard: Jika muncul di semester yang sama, jangan digabung
+        $sameSemesterEntries = [
+            [
+                'peserta_didik_id' => 'pd-2',
+                'semester_id' => '20241',
+                'mata_pelajaran_id' => 'INF',
+                'nama_mata_pelajaran' => 'Program Pengolah Angka',
+                'kelompok_id' => 2,
+                'no_urut' => 9,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 80,
+            ],
+            [
+                'peserta_didik_id' => 'pd-2',
+                'semester_id' => '20241',
+                'mata_pelajaran_id' => 'APA',
+                'nama_mata_pelajaran' => 'Aplikasi Pengolah Angka',
+                'kelompok_id' => 2,
+                'no_urut' => 10,
+                'jenis_rombel' => 16,
+                'kompetensi_id' => 4,
+                'nilai' => 85,
+            ],
+        ];
+        $sameSemCollected = $service->collectMapelAndScores($sameSemesterEntries);
+        $this->assertCount(2, $sameSemCollected['mapel_list']);
+    }
 }

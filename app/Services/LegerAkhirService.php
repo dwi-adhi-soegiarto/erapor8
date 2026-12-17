@@ -205,10 +205,15 @@ class LegerAkhirService
             $pdId = $entry['peserta_didik_id'] ?? null;
             $semId = (string) ($entry['semester_id'] ?? '');
             if ($jenisRombel === 16 && $normalizedName !== '') {
+                $semesters = $pilihanStats[$mapelKey]['semesters'] ?? [];
+                if ($semId !== '') {
+                    $semesters[$semId] = true;
+                }
                 $pilihanStats[$mapelKey] = [
                     'normalized' => $normalizedName,
                     'count' => ($pilihanStats[$mapelKey]['count'] ?? 0) + 1,
                     'latest_semester' => max($pilihanStats[$mapelKey]['latest_semester'] ?? '', $semId),
+                    'semesters' => $semesters,
                 ];
             }
 
@@ -294,8 +299,16 @@ class LegerAkhirService
             $name = $stat['normalized'];
             $matchedKey = null;
 
-            foreach ($canonical as $canonKey => $canonName) {
-                if ($this->isPilihanTypoVariant($canonName, $name)) {
+            foreach ($canonical as $canonKey => $canonStat) {
+                if (
+                    $this->isPilihanTypoVariant($canonStat['normalized'], $name)
+                    || $this->isPilihanPrefixRenameVariant(
+                        $canonStat['normalized'],
+                        $name,
+                        $canonStat['semesters'] ?? [],
+                        $stat['semesters'] ?? []
+                    )
+                ) {
                     $matchedKey = $canonKey;
                     break;
                 }
@@ -303,8 +316,9 @@ class LegerAkhirService
 
             if ($matchedKey !== null) {
                 $remap[$key] = $matchedKey;
+                $canonical[$matchedKey]['semesters'] = ($canonical[$matchedKey]['semesters'] ?? []) + ($stat['semesters'] ?? []);
             } else {
-                $canonical[$key] = $name;
+                $canonical[$key] = $stat;
             }
         }
 
@@ -317,12 +331,8 @@ class LegerAkhirService
             return false;
         }
 
-        $hasSuffixA = preg_match('/\b(\d+|[ivx]+)$/i', $a, $matchA) === 1;
-        $hasSuffixB = preg_match('/\b(\d+|[ivx]+)$/i', $b, $matchB) === 1;
-        if ($hasSuffixA || $hasSuffixB) {
-            if (! $hasSuffixA || ! $hasSuffixB || strtolower($matchA[1]) !== strtolower($matchB[1])) {
-                return false;
-            }
+        if ($this->hasConflictingNumberedSuffix($a, $b)) {
+            return false;
         }
 
         $distance = levenshtein($a, $b);
@@ -333,6 +343,66 @@ class LegerAkhirService
         similar_text($a, $b, $percent);
 
         return $percent >= 88.0;
+    }
+
+    /**
+     * Deteksi perubahan awalan nama mapel pilihan lintas semester (mis. "Program Pengolah Angka" -> "Aplikasi Pengolah Angka")
+     * dengan syarat semester tidak tumpang tindih dan minimal 2 kata inti di akhir identik.
+     */
+    private function isPilihanPrefixRenameVariant(string $a, string $b, array $semestersA, array $semestersB): bool
+    {
+        if ($a === $b || empty($semestersA) || empty($semestersB)) {
+            return false;
+        }
+
+        if (! empty(array_intersect_key($semestersA, $semestersB))) {
+            return false;
+        }
+
+        if ($this->hasConflictingNumberedSuffix($a, $b)) {
+            return false;
+        }
+
+        $tokensA = preg_split('/\s+/', trim($a), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $tokensB = preg_split('/\s+/', trim($b), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $lenA = count($tokensA);
+        $lenB = count($tokensB);
+
+        if ($lenA < 2 || $lenB < 2) {
+            return false;
+        }
+
+        $sharedSuffixLen = 0;
+        while (
+            $sharedSuffixLen < $lenA
+            && $sharedSuffixLen < $lenB
+            && $tokensA[$lenA - 1 - $sharedSuffixLen] === $tokensB[$lenB - 1 - $sharedSuffixLen]
+        ) {
+            $sharedSuffixLen++;
+        }
+
+        if ($sharedSuffixLen < 2) {
+            return false;
+        }
+
+        $prefixLenA = $lenA - $sharedSuffixLen;
+        $prefixLenB = $lenB - $sharedSuffixLen;
+        if ($prefixLenA > 1 || $prefixLenB > 1) {
+            return false;
+        }
+
+        return ($sharedSuffixLen / max($lenA, $lenB)) >= 0.6;
+    }
+
+    private function hasConflictingNumberedSuffix(string $a, string $b): bool
+    {
+        $hasSuffixA = preg_match('/\b(\d+|[ivx]+)$/i', $a, $matchA) === 1;
+        $hasSuffixB = preg_match('/\b(\d+|[ivx]+)$/i', $b, $matchB) === 1;
+        if ($hasSuffixA || $hasSuffixB) {
+            return ! $hasSuffixA || ! $hasSuffixB || strtolower($matchA[1]) !== strtolower($matchB[1]);
+        }
+
+        return false;
     }
 
     /**
