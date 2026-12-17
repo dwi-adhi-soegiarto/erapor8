@@ -23,6 +23,22 @@ const formatScore = (val) => {
 <template>
   <div v-if="data?.siswa_list?.length">
     <VAlert
+      v-if="data.shared_mapel_warnings?.length"
+      type="warning"
+      variant="tonal"
+      class="ma-4"
+    >
+      <div class="font-weight-medium mb-1">
+        Terdeteksi mata pelajaran induk Dapodik yang dipakai bersama oleh mapel pilihan berbeda:
+      </div>
+      <ul class="ps-4 mb-0 text-body-2">
+        <li v-for="warn in data.shared_mapel_warnings" :key="warn.mata_pelajaran_id">
+          Kode Mapel <strong>{{ warn.mata_pelajaran_id }}</strong>: {{ (warn.nama_mapel || []).join(', ') }} (otomatis dipisahkan per nama mapel pilihan).
+        </li>
+      </ul>
+    </VAlert>
+
+    <VAlert
       v-if="data.siswa_list.some(s => s.is_incomplete)"
       type="warning"
       variant="tonal"

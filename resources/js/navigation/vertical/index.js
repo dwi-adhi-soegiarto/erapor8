@@ -1,5 +1,6 @@
 import bottom from './bottom'
 import dashboard from './dashboard'
+import lihatLeger from './lihat-leger'
 import penilaian from './penilaian'
 import pkl from './pkl'
 import projek from './projek'
@@ -25,6 +26,7 @@ export default [
   ...walas,
   ...pkl,
   ...wakakur,
+  ...lihatLeger,
   bagian('Sistem'),
   ...settings,
   bagian('Akun', 'Web'),

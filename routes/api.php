@@ -211,5 +211,7 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
     Route::group(['prefix' => 'admin/lihat-leger'], function () {
         Route::post('/rombel', [\App\Http\Controllers\LegerViewController::class, 'rombel']);
         Route::post('/data', [\App\Http\Controllers\LegerViewController::class, 'data']);
+        Route::post('/summary', [\App\Http\Controllers\LegerViewController::class, 'summary']);
+        Route::post('/mapel-summary', [\App\Http\Controllers\LegerViewController::class, 'mapelSummary']);
     });
 });

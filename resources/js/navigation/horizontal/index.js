@@ -1,5 +1,6 @@
 import bottom from './bottom'
 import dashboard from './dashboard'
+import lihatLeger from './lihat-leger'
 import penilaian from './penilaian'
 import pkl from './pkl'
 import raporAdmin from './rapor-admin'
@@ -9,4 +10,4 @@ import sinkronisasi from './sinkronisasi'
 import wakakur from './wakakur'
 import walas from './walas'
 
-export default [...dashboard, ...sinkronisasi, ...referensi, ...penilaian, ...walas, ...pkl, ...wakakur, ...raporAdmin, ...settings, ...bottom]
+export default [...dashboard, ...sinkronisasi, ...referensi, ...penilaian, ...walas, ...pkl, ...wakakur, ...lihatLeger, ...raporAdmin, ...settings, ...bottom]
