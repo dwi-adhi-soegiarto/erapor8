@@ -48,4 +48,24 @@ class BackupRestoreEndpointTest extends TestCase
 
         $this->assertContains(PostgresRestoreService::class, $paramTypes);
     }
+
+    public function test_inspect_backup_route_is_registered_and_requires_admin(): void
+    {
+        $routes = collect(Route::getRoutes())->filter(
+            fn ($route) => $route->uri() === 'api/setting/inspect-backup' && in_array('POST', $route->methods(), true)
+        );
+
+        $this->assertNotEmpty($routes, 'Route POST api/setting/inspect-backup harus terdaftar.');
+
+        $this->postJson('/api/setting/inspect-backup', [
+            'zip_file' => 'sample.zip',
+        ])->assertStatus(401);
+
+        $user = new User(['name' => 'Guru Biasa', 'email' => 'guru@example.test']);
+        $this->actingAs($user, 'sanctum');
+
+        $this->postJson('/api/setting/inspect-backup', [
+            'zip_file' => 'sample.zip',
+        ])->assertStatus(403);
+    }
 }

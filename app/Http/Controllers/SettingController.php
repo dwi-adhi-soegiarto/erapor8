@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
 use App\Services\BackupArchiveService;
 use App\Services\BackupScheduleService;
 use App\Services\PostgresRestoreService;
+use App\Services\SemesterBackupService;
+use App\Services\SemesterGraphService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use App\Models\Role;
@@ -54,16 +56,21 @@ class SettingController extends Controller
                 Storage::disk('local')->makeDirectory($this->folder, 0777, true, true);
             }
             $files = File::allFiles(storage_path('app/private/'.$this->folder));
+            $archiveService = app(BackupArchiveService::class);
             $array = [];
             foreach($files as $file){
+                $info = $archiveService->inspectZip($file->getRealPath());
                 $array[] = [
                     'fileName' => $this->folder.'/'.$file->getFilename(),
                     'fileSize' => $this->bytesToMB($file->getSize()),
                     'fileDate' => date('Y-m-d H:i:s', $file->getMTime()),
+                    'archiveType' => $info['type'],
+                    'semesters' => $info['manifest']['semesters'] ?? [],
                 ];
             }
             $data = [
                 'files' => $array,
+                'semesters' => app(SemesterGraphService::class)->listAvailableSemesters(DB::connection()),
                 'path' => base_path(),
                 'folder' => $this->folder,
                 'schedule' => app(BackupScheduleService::class)->getStatus(),
@@ -1029,6 +1036,37 @@ class SettingController extends Controller
         if($tolak = $this->bukanAdminBackup()){
             return $tolak;
         }
+        if (request()->input('mode') === 'semester') {
+            $validated = request()->validate([
+                'semester_ids' => ['required', 'array', 'min:1'],
+                'semester_ids.*' => ['required', 'string'],
+            ], [
+                'semester_ids.required' => 'Pilih minimal satu semester untuk di-backup.',
+                'semester_ids.min' => 'Pilih minimal satu semester untuk di-backup.',
+            ]);
+            try {
+                $hasil = app(SemesterBackupService::class)->exportSemestersToZip(
+                    array_values($validated['semester_ids']),
+                    storage_path('app/private/'.$this->folder)
+                );
+                return response()->json([
+                    'message' => 'Backup per-semester berhasil dijalankan',
+                    'output' => [
+                        'Semester: '.implode(', ', $hasil['semesters']).'.',
+                        'Total data: '.number_format($hasil['rows'], 0, ',', '.').' baris.',
+                        'Berkas: '.basename($hasil['zip']).' ('.number_format($hasil['size'] / 1048576, 2, ',', '.').' MB).',
+                    ],
+                    'exitCode' => 0,
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Backup per-semester gagal', ['error' => $e->getMessage()]);
+                return response()->json([
+                    'message' => 'Backup per-semester gagal dijalankan',
+                    'output' => [$e->getMessage()],
+                    'exitCode' => 1,
+                ], 422);
+            }
+        }
         Storage::deleteDirectory('app/backup-temp');
         $catatan = [];
         if(function_exists('proc_open')){
@@ -1112,6 +1150,32 @@ class SettingController extends Controller
         }
         $file = request()->zip_file->store($this->folder, 'local');
     }
+    public function inspect_backup(Request $request, PostgresRestoreService $restoreService){
+        if($tolak = $this->bukanAdminBackup()){
+            return $tolak;
+        }
+        $path = $this->berkasBackup($request->zip_file);
+        if(!$path){
+            return response()->json([
+                'valid' => false,
+                'type' => null,
+                'message' => 'Berkas backup tidak ditemukan atau tidak valid.',
+                'semesters' => [],
+            ], 404);
+        }
+        try {
+            @set_time_limit(0);
+            $result = $restoreService->inspectArchive(Storage::disk('local')->path($path));
+            return response()->json($result, $result['valid'] ? 200 : 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'valid' => false,
+                'type' => null,
+                'message' => $e->getMessage(),
+                'semesters' => [],
+            ], 422);
+        }
+    }
     public function proses_restore(Request $request, PostgresRestoreService $restoreService){
         if($tolak = $this->bukanAdminBackup()){
             return $tolak;
@@ -1126,7 +1190,19 @@ class SettingController extends Controller
             ], 404);
         }
         @set_time_limit(0);
-        $result = $restoreService->restoreFromZip(Storage::disk('local')->path($path), null, true);
+        if ($request->input('mode') === 'semester') {
+            $semesterIds = array_values(array_filter(array_map('strval', (array) $request->input('semester_ids', []))));
+            $result = $restoreService->restoreSemesters(Storage::disk('local')->path($path), $semesterIds);
+            if ($result['success']) {
+                try {
+                    Artisan::call('optimize:clear');
+                } catch (\Throwable) {
+                    // Best-effort cache clear.
+                }
+            }
+        } else {
+            $result = $restoreService->restoreFromZip(Storage::disk('local')->path($path), null, true);
+        }
         return response()->json([
             'success' => $result['success'],
             'color' => $result['success'] ? 'success' : 'error',
