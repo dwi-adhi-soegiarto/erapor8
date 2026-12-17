@@ -82,4 +82,41 @@ class BackupArchiveServiceTest extends TestCase
         $service = new BackupArchiveService();
         $this->assertSame($newer, $service->findLatestBackupZip($this->tempDir));
     }
+
+    public function test_inspects_full_sql_and_semester_bundle_archives(): void
+    {
+        $fullZip = $this->tempDir . DIRECTORY_SEPARATOR . 'full.zip';
+        $zip = new ZipArchive();
+        $zip->open($fullZip, ZipArchive::CREATE);
+        $zip->addFromString('db-dumps/pgsql-linux.sql', 'SELECT 1;');
+        $zip->close();
+
+        $bundleZip = $this->tempDir . DIRECTORY_SEPARATOR . 'bundle.zip';
+        $zip = new ZipArchive();
+        $zip->open($bundleZip, ZipArchive::CREATE);
+        $zip->addFromString('manifest.json', json_encode([
+            'format' => 'semester-bundle-v1',
+            'semesters' => ['20252'],
+            'summary' => [['semester_id' => '20252', 'rombel_count' => 10]],
+        ]));
+        $zip->addFromString('data/semester/rombongan_belajar.json', '[]');
+        $zip->close();
+
+        $service = new BackupArchiveService();
+
+        $fullInfo = $service->inspectZip($fullZip);
+        $this->assertTrue($fullInfo['valid']);
+        $this->assertSame('full_sql', $fullInfo['type']);
+        $this->assertSame('db-dumps/pgsql-linux.sql', $fullInfo['sql_entry']);
+        $this->assertNull($fullInfo['manifest']);
+
+        $bundleInfo = $service->inspectZip($bundleZip);
+        $this->assertTrue($bundleInfo['valid']);
+        $this->assertSame('semester_bundle', $bundleInfo['type']);
+        $this->assertNull($bundleInfo['sql_entry']);
+        $this->assertSame(['20252'], $bundleInfo['manifest']['semesters']);
+
+        $validateBundle = $service->validateZip($bundleZip);
+        $this->assertTrue($validateBundle['valid']);
+    }
 }
