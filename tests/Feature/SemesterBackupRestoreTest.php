@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\BackupArchiveService;
+use App\Services\PostgresRestoreService;
 use App\Services\SemesterBackupService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,68 @@ class SemesterBackupRestoreTest extends TestCase
         $this->assertSame(['20252'], $archiveInfo['manifest']['semesters']);
         $this->assertSame(1, $archiveInfo['manifest']['summary'][0]['rombel_count']);
         $this->assertSame(1, $archiveInfo['manifest']['summary'][0]['nilai_count']);
+    }
+
+    public function test_inspect_and_restore_selected_semester_from_bundle_preserves_other_semester_and_recovers_missing_master(): void
+    {
+        $backupService = app(SemesterBackupService::class);
+        $exported = $backupService->exportSemestersToZip(['20252'], $this->tempDir);
+
+        $restoreService = app(PostgresRestoreService::class);
+        $inspected = $restoreService->inspectArchive($exported['zip']);
+        $this->assertTrue($inspected['valid']);
+        $this->assertSame('semester_bundle', $inspected['type']);
+        $this->assertCount(1, $inspected['semesters']);
+        $this->assertSame('20252', $inspected['semesters'][0]['semester_id']);
+
+        // Wipe 20252 + delete its student master + mutate global setting & user password
+        DB::table('nilai_akhir')->where('nilai_akhir_id', 'na-20252')->delete();
+        DB::table('anggota_rombel')->where('anggota_rombel_id', 'ar-20252')->delete();
+        DB::table('pembelajaran')->where('pembelajaran_id', 'pb-20252')->delete();
+        DB::table('rombongan_belajar')->where('rombongan_belajar_id', 'rb-20252')->delete();
+        DB::table('kasek')->where('semester_id', '20252')->delete();
+        DB::table('settings')->where('semester_id', '20252')->delete();
+        DB::table('peserta_didik')->where('peserta_didik_id', 'pd-20252')->delete();
+        DB::table('settings')->whereNull('semester_id')->where('key', 'google_client_id')->update(['value' => 'updated-client-id']);
+        DB::table('users')->where('user_id', 'u-1')->update(['password' => 'updated-hash']);
+
+        $res = $restoreService->restoreSemesters($exported['zip'], ['20252'], null, false);
+        $this->assertTrue($res['success'], $res['message']);
+
+        // 20252 and missing master recovered
+        $this->assertSame(87, (int) DB::table('nilai_akhir')->where('nilai_akhir_id', 'na-20252')->value('nilai'));
+        $this->assertSame('Siswa 20252', DB::table('peserta_didik')->where('peserta_didik_id', 'pd-20252')->value('nama'));
+        $this->assertSame('2026-06-20', DB::table('settings')->where('semester_id', '20252')->where('key', 'tanggal_rapor')->value('value'));
+
+        // 20261, global settings, and active user password untouched
+        $this->assertSame(93, (int) DB::table('nilai_akhir')->where('nilai_akhir_id', 'na-20261')->value('nilai'));
+        $this->assertSame('updated-client-id', DB::table('settings')->whereNull('semester_id')->where('key', 'google_client_id')->value('value'));
+        $this->assertSame('updated-hash', DB::table('users')->where('user_id', 'u-1')->value('password'));
+    }
+
+    public function test_restore_semesters_rolls_back_atomically_on_failure(): void
+    {
+        $badZip = $this->tempDir . DIRECTORY_SEPARATOR . 'corrupt-bundle.zip';
+        $zip = new \ZipArchive();
+        $zip->open($badZip, \ZipArchive::CREATE);
+        $zip->addFromString('manifest.json', json_encode([
+            'format' => 'semester-bundle-v1',
+            'semesters' => ['20252'],
+            'summary' => [],
+        ]));
+        // Invalid column causes SQL insert error after deleting 20252
+        $zip->addFromString('data/semester/rombongan_belajar.json', json_encode([
+            ['rombongan_belajar_id' => 'rb-x', 'non_existent_col' => 'boom'],
+        ]));
+        $zip->close();
+
+        $restoreService = app(PostgresRestoreService::class);
+        $res = $restoreService->restoreSemesters($badZip, ['20252'], null, false);
+
+        $this->assertFalse($res['success']);
+        $this->assertTrue($res['rolled_back']);
+        // Original 20252 data must still be intact because transaction rolled back
+        $this->assertSame(87, (int) DB::table('nilai_akhir')->where('nilai_akhir_id', 'na-20252')->value('nilai'));
     }
 
     private function createMinimalSchema(): void

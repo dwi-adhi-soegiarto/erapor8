@@ -277,6 +277,137 @@ class PostgresRestoreService
     }
 
     /**
+     * Inspect a backup zip archive and list available semesters inside it.
+     *
+     * @return array{
+     *     valid: bool,
+     *     type: 'full_sql'|'semester_bundle'|null,
+     *     message: string,
+     *     semesters: list<array{semester_id: string, nama: string, rombel_count: int, nilai_count: int}>
+     * }
+     */
+    public function inspectArchive(string $zipPath): array
+    {
+        $info = $this->backupArchiveService->inspectZip($zipPath);
+        if (!$info['valid'] || $info['type'] === null) {
+            return [
+                'valid' => false,
+                'type' => null,
+                'message' => $info['message'],
+                'semesters' => [],
+            ];
+        }
+
+        if ($info['type'] === 'semester_bundle') {
+            $manifest = $info['manifest'] ?? [];
+            $summary = is_array($manifest['summary'] ?? null) ? $manifest['summary'] : [];
+
+            return [
+                'valid' => true,
+                'type' => 'semester_bundle',
+                'message' => $info['message'],
+                'semesters' => array_values($summary),
+            ];
+        }
+
+        $graphService = app(SemesterGraphService::class);
+        $inspector = app(TempDatabaseInspector::class);
+
+        $semesters = $inspector->withTempDatabaseFromZip(
+            $zipPath,
+            fn ($tempConn): array => $graphService->listAvailableSemesters($tempConn)
+        );
+
+        return [
+            'valid' => true,
+            'type' => 'full_sql',
+            'message' => $info['message'],
+            'semesters' => $semesters,
+        ];
+    }
+
+    /**
+     * Restore only the selected semester(s) from either a semester_bundle or full_sql zip archive.
+     * Runs inside a single atomic DB transaction after creating a safety backup.
+     *
+     * @param  list<string>  $semesterIds
+     * @return array{success: bool, message: string, rolled_back: bool, safety_backup: ?string}
+     */
+    public function restoreSemesters(string $zipPath, array $semesterIds, ?callable $log = null, bool $createSafety = true): array
+    {
+        $emit = static function (string $msg) use ($log): void {
+            if ($log !== null) {
+                $log($msg);
+            }
+        };
+
+        $semesterIds = array_values(array_unique(array_filter(array_map('strval', $semesterIds))));
+        if ($semesterIds === []) {
+            return [
+                'success' => false,
+                'message' => 'Minimal satu semester harus dipilih untuk di-restore.',
+                'rolled_back' => false,
+                'safety_backup' => null,
+            ];
+        }
+
+        $info = $this->backupArchiveService->inspectZip($zipPath);
+        if (!$info['valid'] || $info['type'] === null) {
+            return [
+                'success' => false,
+                'message' => $info['message'],
+                'rolled_back' => false,
+                'safety_backup' => null,
+            ];
+        }
+
+        $safetyPath = null;
+        if ($createSafety && DB::connection()->getDriverName() === 'pgsql') {
+            $folder = strtolower(str_replace(' ', '-', (string) config('app.name', 'e-rapor-smk')));
+            $backupDir = storage_path('app/private/' . $folder);
+            $emit('Membuat backup darurat sebelum restore per-semester...');
+            $safetyPath = $this->createSafetyBackup($backupDir);
+        }
+
+        $graphService = app(SemesterGraphService::class);
+
+        try {
+            if ($info['type'] === 'semester_bundle') {
+                $emit('Membaca paket backup per-semester...');
+                $bundle = app(SemesterBackupService::class)->readBundleFromZip($zipPath);
+            } else {
+                $emit('Memuat backup penuh ke database sementara untuk ekstraksi semester...');
+                $bundle = app(TempDatabaseInspector::class)->withTempDatabaseFromZip(
+                    $zipPath,
+                    fn ($tempConn): array => $graphService->extractBundleData($tempConn, $semesterIds)
+                );
+            }
+
+            $emit('Menerapkan restore semester terpilih secara atomik...');
+            $graphService->applySemesterRestore(DB::connection(), $semesterIds, $bundle);
+
+            if ($safetyPath !== null && is_file($safetyPath)) {
+                File::delete($safetyPath);
+                $safetyPath = null;
+            }
+
+            return [
+                'success' => true,
+                'message' => sprintf('Data %d semester terpilih berhasil di-restore tanpa menimpa semester lain.', count($semesterIds)),
+                'rolled_back' => false,
+                'safety_backup' => null,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => 'Restore per-semester gagal dan transaksi dibatalkan otomatis: ' . $e->getMessage(),
+                'rolled_back' => true,
+                'safety_backup' => $safetyPath,
+            ];
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $connConfig
      * @param  array<string, string>  $env
      */
