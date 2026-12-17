@@ -58,10 +58,18 @@ class PostgresRestoreService
             $candidates[] = $base . DIRECTORY_SEPARATOR . 'psql';
         }
 
-        $candidates[] = 'C:\\eRaporSMK\\database\\bin\\psql.exe';
-        $candidates[] = 'C:\\Program Files\\PostgreSQL\\16\\bin\\psql.exe';
-        $candidates[] = 'C:\\Program Files\\PostgreSQL\\15\\bin\\psql.exe';
-        $candidates[] = 'C:\\Program Files\\PostgreSQL\\14\\bin\\psql.exe';
+        if (PHP_OS_FAMILY === 'Windows') {
+            $candidates[] = 'C:\\eRaporSMK\\database\\bin\\psql.exe';
+            $candidates[] = 'C:\\Program Files\\PostgreSQL\\16\\bin\\psql.exe';
+            $candidates[] = 'C:\\Program Files\\PostgreSQL\\15\\bin\\psql.exe';
+            $candidates[] = 'C:\\Program Files\\PostgreSQL\\14\\bin\\psql.exe';
+        } else {
+            $candidates[] = '/usr/bin/psql';
+            $candidates[] = '/usr/local/bin/psql';
+            $candidates[] = '/usr/pgsql-16/bin/psql';
+            $candidates[] = '/usr/pgsql-15/bin/psql';
+            $candidates[] = '/usr/pgsql-14/bin/psql';
+        }
 
         foreach ($candidates as $candidate) {
             if (is_file($candidate)) {
