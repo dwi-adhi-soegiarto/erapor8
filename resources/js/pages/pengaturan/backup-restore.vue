@@ -12,6 +12,7 @@ onMounted(async () => {
 const loadingBody = ref(true)
 const btnLoading = ref(false)
 const listBackup = ref([])
+const availableSemesters = ref([])
 const basePath = ref()
 const folder = ref()
 const db = ref({})
@@ -48,6 +49,7 @@ const fetchData = async () => {
     }))
     let getData = response.data.value
     listBackup.value = getData.files
+    availableSemesters.value = getData.semesters ?? []
     basePath.value = getData.path
     folder.value = getData.folder
     db.value = getData.db
@@ -89,18 +91,48 @@ const saveSchedule = async () => {
   }
 }
 const prosesBackup = async () => {
-  console.log('prosesBackup');
   btnLoading.value = true
-  await $api('/setting/proses-backup', {
-    method: 'POST',
-    body: { semester_id: $semester.semester_id },
-    onResponse({ response }) {
-      let getData = response._data
-      data.value = getData
-      btnLoading.value = false
-      fetchData()
+  try {
+    const res = await $api('/setting/proses-backup', {
+      method: 'POST',
+      body: { semester_id: $semester.semester_id },
+    })
+    data.value = res
+    await fetchData()
+  } finally {
+    btnLoading.value = false
+  }
+}
+const isSemesterBackupVisible = ref(false)
+const selectedBackupSemesters = ref([])
+const openSemesterBackupDialog = () => {
+  selectedBackupSemesters.value = availableSemesters.value.length ? [availableSemesters.value[0].semester_id] : []
+  isSemesterBackupVisible.value = true
+}
+const confirmSemesterBackup = async () => {
+  if (!selectedBackupSemesters.value.length) return
+  btnLoading.value = true
+  try {
+    const res = await $api('/setting/proses-backup', {
+      method: 'POST',
+      body: {
+        mode: 'semester',
+        semester_ids: selectedBackupSemesters.value,
+        semester_id: $semester.semester_id,
+      },
+    })
+    data.value = res
+    isSemesterBackupVisible.value = false
+    await fetchData()
+  } catch (error) {
+    data.value = error?.data ?? {
+      exitCode: 1,
+      message: 'Backup per-semester gagal dijalankan',
+      output: [error?.data?.message ?? 'Terjadi kesalahan saat membuat backup per-semester.'],
     }
-  })
+  } finally {
+    btnLoading.value = false
+  }
 }
 const form = ref({
   zip_file: null,
@@ -171,12 +203,45 @@ const unduhBackup = async (file) => {
 const loadingRestore = ref([])
 const fileToRestore = ref()
 const isRestoreConfirmVisible = ref(false)
-const restoreBackup = (file) => {
+const inspectingRestore = ref(false)
+const inspectError = ref(null)
+const inspectedType = ref('full_sql')
+const inspectedSemesters = ref([])
+const restoreMode = ref('full')
+const selectedRestoreSemesters = ref([])
+const restoreBackup = async (file) => {
   fileToRestore.value = file
+  inspectError.value = null
+  inspectedSemesters.value = []
+  selectedRestoreSemesters.value = []
+  restoreMode.value = 'full'
   isRestoreConfirmVisible.value = true
+  inspectingRestore.value = true
+  try {
+    const res = await $api('/setting/inspect-backup', {
+      method: 'POST',
+      body: {
+        zip_file: file,
+        semester_id: $semester.semester_id,
+      },
+    })
+    inspectedType.value = res?.type ?? 'full_sql'
+    inspectedSemesters.value = res?.semesters ?? []
+    if (inspectedType.value === 'semester_bundle') {
+      restoreMode.value = 'semester'
+      selectedRestoreSemesters.value = inspectedSemesters.value.map(s => s.semester_id)
+    } else if (inspectedSemesters.value.length) {
+      selectedRestoreSemesters.value = [inspectedSemesters.value[0].semester_id]
+    }
+  } catch (error) {
+    inspectError.value = error?.data?.message ?? 'Gagal membaca isi berkas backup.'
+  } finally {
+    inspectingRestore.value = false
+  }
 }
 const confirmRestore = async () => {
   if (!fileToRestore.value) return
+  if (restoreMode.value === 'semester' && !selectedRestoreSemesters.value.length) return
   const target = fileToRestore.value
   loadingRestore.value[target] = true
   try {
@@ -184,6 +249,8 @@ const confirmRestore = async () => {
       method: 'POST',
       body: {
         zip_file: target,
+        mode: restoreMode.value,
+        semester_ids: restoreMode.value === 'semester' ? selectedRestoreSemesters.value : [],
         semester_id: $semester.semester_id,
       },
     })
@@ -245,10 +312,15 @@ const confirmClose = async () => {
       <VCardItem class="pb-6">
         <VCardTitle>Backup Database</VCardTitle>
         <template #append>
-          <VBtn prepend-icon="tabler-database" @click="prosesBackup('unduh')" :loading="btnLoading"
-            :disabled="btnLoading">
-            Proses Backup
-          </VBtn>
+          <div class="d-flex flex-wrap gap-2">
+            <VBtn prepend-icon="tabler-database" @click="prosesBackup" :loading="btnLoading" :disabled="btnLoading">
+              Backup Penuh
+            </VBtn>
+            <VBtn color="info" variant="tonal" prepend-icon="tabler-calendar-stats"
+              @click="openSemesterBackupDialog" :disabled="btnLoading || !availableSemesters.length">
+              Backup Per Semester
+            </VBtn>
+          </div>
         </template>
       </VCardItem>
       <template v-if="loadingBody">
@@ -274,14 +346,23 @@ const confirmClose = async () => {
           <thead>
             <tr>
               <th>Waktu Backup</th>
+              <th>Tipe</th>
               <th>Ukuran Berkas</th>
               <th class="text-center">Aksi</th>
             </tr>
           </thead>
           <tbody>
             <template v-if="listBackup.length">
-              <tr v-for="item in listBackup">
+              <tr v-for="item in listBackup" :key="item.fileName">
                 <td>{{ item.fileDate }}</td>
+                <td>
+                  <VChip size="small" :color="item.archiveType === 'semester_bundle' ? 'info' : 'primary'" variant="tonal">
+                    {{ item.archiveType === 'semester_bundle' ? 'Per Semester' : 'Full DB' }}
+                  </VChip>
+                  <div v-if="item.semesters?.length" class="text-caption text-medium-emphasis mt-1">
+                    Semester: {{ item.semesters.join(', ') }}
+                  </div>
+                </td>
                 <td>{{ item.fileSize }} MB</td>
                 <td class="text-center">
                   <VBtn size="small" color="warning" class="me-2" :loading="loadingRestore[item.fileName]"
@@ -304,7 +385,7 @@ const confirmClose = async () => {
             </template>
             <template v-else>
               <tr>
-                <td class="text-center" colspan="3">Tidak ada data untuk ditampilkan</td>
+                <td class="text-center" colspan="4">Tidak ada data untuk ditampilkan</td>
               </tr>
             </template>
           </tbody>
@@ -402,9 +483,83 @@ const confirmClose = async () => {
       confirmation-question="Apakah Anda yakin?" confirmation-text="Tindakan ini tidak dapat dikembalikan!"
       :confirm-color="notif.color" :confirm-title="notif.title" :confirm-msg="notif.text" @confirm="confirmDialog"
       @close="confirmClose" />
-    <ConfirmDialog v-model:isDialogVisible="isRestoreConfirmVisible"
-      confirmation-question="Restore database dari berkas ini?"
-      confirmation-text="Database saat ini akan diganti dengan isi berkas backup. Backup darurat pra-restore dibuat otomatis dan rollback dilakukan bila gagal."
-      confirm-color="warning" @confirm="confirmRestore" />
+    <VDialog v-model="isSemesterBackupVisible" max-width="540">
+      <VCard title="Backup Per Semester">
+        <VCardText>
+          <p class="text-body-2 text-medium-emphasis mb-3">
+            Pilih satu atau beberapa semester untuk dibackup ke dalam paket ringan khusus per-semester.
+          </p>
+          <VCheckbox v-for="sem in availableSemesters" :key="sem.semester_id" v-model="selectedBackupSemesters"
+            :value="sem.semester_id" hide-details class="mb-1">
+            <template #label>
+              <span><strong>{{ sem.nama }}</strong> ({{ sem.semester_id }}) — {{ sem.rombel_count }} rombel, {{ sem.nilai_count }} nilai</span>
+            </template>
+          </VCheckbox>
+        </VCardText>
+        <VCardActions class="justify-end pa-4">
+          <VBtn variant="tonal" color="secondary" @click="isSemesterBackupVisible = false" :disabled="btnLoading">
+            Batal
+          </VBtn>
+          <VBtn color="info" :loading="btnLoading" :disabled="btnLoading || !selectedBackupSemesters.length"
+            @click="confirmSemesterBackup">
+            Buat Backup Semester
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+    <VDialog v-model="isRestoreConfirmVisible" max-width="600" persistent>
+      <VCard title="Restore Database">
+        <VCardText>
+          <div v-if="inspectingRestore" class="text-center py-6">
+            <VProgressCircular indeterminate color="warning" class="mb-3" />
+            <div class="text-body-2">Memeriksa isi berkas backup & daftar semester...</div>
+          </div>
+          <template v-else>
+            <VAlert v-if="inspectError" type="warning" variant="tonal" class="mb-4">
+              {{ inspectError }}
+            </VAlert>
+            <div v-if="inspectedType === 'full_sql'" class="mb-4">
+              <div class="text-subtitle-2 mb-2">Mode Restore</div>
+              <VRadioGroup v-model="restoreMode" inline hide-details>
+                <VRadio label="Restore Seluruh Database" value="full" />
+                <VRadio label="Restore Semester Terpilih Saja" value="semester" />
+              </VRadioGroup>
+            </div>
+            <VAlert v-else type="info" variant="tonal" class="mb-4">
+              Berkas ini adalah <strong>Paket Backup Per-Semester</strong>. Hanya semester yang dipilih di bawah yang akan dipulihkan.
+            </VAlert>
+            <div v-if="restoreMode === 'semester'">
+              <div class="text-subtitle-2 mb-2">Pilih Semester yang Akan Di-restore</div>
+              <VAlert v-if="!inspectedSemesters.length" type="warning" variant="tonal" class="mb-3">
+                Tidak ditemukan data semester di dalam berkas backup ini.
+              </VAlert>
+              <VCheckbox v-for="sem in inspectedSemesters" :key="sem.semester_id" v-model="selectedRestoreSemesters"
+                :value="sem.semester_id" hide-details class="mb-1">
+                <template #label>
+                  <span><strong>{{ sem.nama }}</strong> ({{ sem.semester_id }}) — {{ sem.rombel_count }} rombel, {{ sem.nilai_count }} nilai</span>
+                </template>
+              </VCheckbox>
+              <VAlert type="success" variant="tonal" class="mt-4">
+                Hanya data transaksi semester terpilih yang diganti. Semester lain, akun pengguna aktif, dan pengaturan global (seperti Belajar.id) tetap aman.
+              </VAlert>
+            </div>
+            <VAlert v-else type="warning" variant="tonal">
+              Seluruh database saat ini akan diganti dengan isi berkas backup. Backup darurat pra-restore dibuat otomatis dan rollback dilakukan bila gagal.
+            </VAlert>
+          </template>
+        </VCardText>
+        <VCardActions class="justify-end pa-4">
+          <VBtn variant="tonal" color="secondary" @click="isRestoreConfirmVisible = false"
+            :disabled="loadingRestore[fileToRestore]">
+            Batal
+          </VBtn>
+          <VBtn color="warning" :loading="loadingRestore[fileToRestore]"
+            :disabled="inspectingRestore || loadingRestore[fileToRestore] || (restoreMode === 'semester' && !selectedRestoreSemesters.length)"
+            @click="confirmRestore">
+            Jalankan Restore
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
   </section>
 </template>
