@@ -154,6 +154,22 @@ const notif = ref({
 })
 const dialogTitle = ref()
 const pklID = ref()
+const detilPdList = ref([])
+const siswaBaruDapodik = ref([])
+const deleteTarget = ref({ mode: 'pkl', pd: null })
+const confirmQuestion = computed(() =>
+  deleteTarget.value.mode === 'pd' && deleteTarget.value.pd
+    ? `Hapus ${deleteTarget.value.pd.nama} dari perencanaan ini?`
+    : 'Apakah Anda yakin?'
+)
+const confirmText = computed(() => {
+  if (deleteTarget.value.mode === 'pd' && deleteTarget.value.pd) {
+    return deleteTarget.value.pd.nilai_pkl_count > 0
+      ? `Siswa ini sudah memiliki ${deleteTarget.value.pd.nilai_pkl_count} nilai PKL pada DUDI ini yang akan ikut terhapus.`
+      : 'Siswa ini akan dihapus dari perencanaan DUDI ini (siswa lain tidak terpengaruh).'
+  }
+  return 'Tindakan ini tidak dapat dikembalikan!'
+})
 const addNewData = () => {
   form.value.aksi = 'add'
   isDialogVisible.value = true
@@ -164,6 +180,7 @@ const aksi = async (aksi, item) => {
   form.value.pkl_id = item.pkl_id
   pklID.value = item.pkl_id
   if (aksi == 'hapus') {
+    deleteTarget.value = { mode: 'pkl', pd: null }
     isConfirmDialogVisible.value = true
   } else {
     await getData({
@@ -208,6 +225,9 @@ const formReset = () => {
     akt_pd: [],
     tp: [],
   }
+  detilPdList.value = []
+  siswaBaruDapodik.value = []
+  deleteTarget.value = { mode: 'pkl', pd: null }
   showTp.value = false
 }
 const saveData = async (val) => {
@@ -255,6 +275,8 @@ const getData = async (postData) => {
         }
       }
       if (postData.data == "detil") {
+        detilPdList.value = getData.pd_pkl || []
+        siswaBaruDapodik.value = getData.siswa_baru_dapodik || []
         form.value.tingkat = getData.rombongan_belajar.tingkat
         form.value.tanggal_mulai = getData.tanggal_mulai
         form.value.tanggal_selesai = getData.tanggal_selesai
@@ -336,8 +358,49 @@ const dateConfig = ref({
   altFormat: "j F Y",
   altInput: true,
 });
+const hapusPd = (pd) => {
+  deleteTarget.value = { mode: 'pd', pd }
+  isConfirmDialogVisible.value = true
+}
+const syncPdBaru = async () => {
+  loading.value.syncPd = true
+  try {
+    await $api('/praktik-kerja-lapangan/save', {
+      method: 'POST',
+      body: {
+        aksi: 'sync-pd',
+        pkl_id: pklID.value,
+      },
+      async onResponse({ response }) {
+        notif.value = response._data
+        isNotifVisible.value = true
+        await getData({ data: 'detil' })
+        await fetchData()
+      },
+    })
+  } finally {
+    loading.value.syncPd = false
+  }
+}
 const confirmDelete = async (val) => {
   if (val) {
+    if (deleteTarget.value.mode === 'pd' && deleteTarget.value.pd) {
+      await $api('/praktik-kerja-lapangan/save', {
+        method: 'POST',
+        body: {
+          aksi: 'hapus-pd',
+          pkl_id: pklID.value,
+          peserta_didik_id: deleteTarget.value.pd.peserta_didik_id,
+        },
+        async onResponse({ response }) {
+          notif.value = response._data
+          isNotifVisible.value = true
+          await getData({ data: 'detil' })
+          await fetchData()
+        },
+      })
+      return
+    }
     await $api('/praktik-kerja-lapangan/save', {
       method: 'POST',
       body: {
@@ -355,7 +418,9 @@ const confirmDelete = async (val) => {
 }
 const confirmClose = async () => {
   await fetchData().then(() => {
-    formReset()
+    if (!isDialogVisible.value) {
+      formReset()
+    }
   });
 }
 const getPembimbing = (pembimbing) => {
@@ -565,11 +630,53 @@ const getPembimbing = (pembimbing) => {
             </VCol>
           </VRow>
         </VCol>
+        <VCol cols="12" v-if="form.aksi == 'detil'">
+          <VDivider class="my-2" />
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
+            <span class="text-body-1 font-weight-medium">Daftar Peserta Didik ({{ detilPdList.length }})</span>
+            <VBtn v-if="siswaBaruDapodik.length" size="small" color="primary" variant="flat" prepend-icon="tabler-refresh"
+              :loading="loading.syncPd" @click="syncPdBaru">
+              Tarik {{ siswaBaruDapodik.length }} Siswa Baru dari Dapodik
+            </VBtn>
+          </div>
+          <VTable density="compact" class="border rounded">
+            <thead>
+              <tr>
+                <th class="text-center" style="width: 48px;">No</th>
+                <th>Nama Peserta Didik</th>
+                <th>NISN</th>
+                <th class="text-center">Status Dapodik</th>
+                <th class="text-center" style="width: 100px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(pd, idx) in detilPdList" :key="pd.peserta_didik_id">
+                <td class="text-center">{{ idx + 1 }}</td>
+                <td>{{ pd.nama }}</td>
+                <td>{{ pd.nisn }}</td>
+                <td class="text-center">
+                  <VChip v-if="pd.ada_di_dapodik" size="x-small" color="success" label>Aktif</VChip>
+                  <VChip v-else size="x-small" color="warning" label>Sudah dihapus di Dapodik</VChip>
+                </td>
+                <td class="text-center">
+                  <VBtn size="x-small" color="error" variant="tonal" @click="hapusPd(pd)">
+                    Hapus
+                  </VBtn>
+                </td>
+              </tr>
+              <tr v-if="!detilPdList.length">
+                <td colspan="5" class="text-center text-medium-emphasis py-3">
+                  Belum ada peserta didik pada perencanaan ini.
+                </td>
+              </tr>
+            </tbody>
+          </VTable>
+        </VCol>
       </VRow>
     </template>
   </DefaultDialog>
   <ConfirmDialog v-model:isDialogVisible="isConfirmDialogVisible" v-model:isNotifVisible="isNotifVisible"
-    confirmation-question="Apakah Anda yakin?" confirmation-text="Tindakan ini tidak dapat dikembalikan!"
+    :confirmation-question="confirmQuestion" :confirmation-text="confirmText"
     :confirm-color="notif.color" :confirm-title="notif.title" :confirm-msg="notif.text" @confirm="confirmDelete"
     @close="confirmClose" />
 </template>

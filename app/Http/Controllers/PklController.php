@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Models\PraktikKerjaLapangan;
 use App\Models\RombonganBelajar;
@@ -402,6 +403,59 @@ class PklController extends Controller
     }
     public function get_detil(){
         $data = PraktikKerjaLapangan::with(['rombongan_belajar', 'tp_pkl'])->find(request()->pkl_id);
+        if ($data) {
+            $activeDapodikIds = AnggotaAktPd::where('akt_pd_id', $data->akt_pd_id)
+                ->pluck('peserta_didik_id')
+                ->unique()
+                ->all();
+
+            $pdPklRows = PdPkl::where('pkl_id', $data->pkl_id)
+                ->with(['pd:peserta_didik_id,nama,nisn'])
+                ->withCount(['nilai_pkl' => function ($query) use ($data) {
+                    $query->where('pkl_id', $data->pkl_id);
+                }])
+                ->get()
+                ->sortBy(function ($item) {
+                    return strtolower($item->pd->nama ?? '');
+                })
+                ->values()
+                ->map(function ($item) use ($activeDapodikIds) {
+                    return [
+                        'pd_pkl_id' => $item->pd_pkl_id,
+                        'peserta_didik_id' => $item->peserta_didik_id,
+                        'nama' => $item->pd->nama ?? '-',
+                        'nisn' => $item->pd->nisn ?? '-',
+                        'nilai_pkl_count' => (int) $item->nilai_pkl_count,
+                        'ada_di_dapodik' => in_array($item->peserta_didik_id, $activeDapodikIds, true),
+                    ];
+                });
+
+            $existingPdIds = $pdPklRows->pluck('peserta_didik_id')->all();
+            $siswaBaruDapodik = AnggotaAktPd::where('akt_pd_id', $data->akt_pd_id)
+                ->whereHas('anggota_rombel', function ($query) use ($data) {
+                    $query->where('rombongan_belajar_id', $data->rombongan_belajar_id);
+                })
+                ->when(!empty($existingPdIds), function ($query) use ($existingPdIds) {
+                    $query->whereNotIn('peserta_didik_id', $existingPdIds);
+                })
+                ->with(['siswa:peserta_didik_id,nama,nisn'])
+                ->get()
+                ->unique('peserta_didik_id')
+                ->sortBy(function ($item) {
+                    return strtolower($item->siswa->nama ?? $item->nm_pd ?? '');
+                })
+                ->values()
+                ->map(function ($item) {
+                    return [
+                        'peserta_didik_id' => $item->peserta_didik_id,
+                        'nama' => $item->siswa->nama ?? $item->nm_pd ?? '-',
+                        'nisn' => $item->siswa->nisn ?? '-',
+                    ];
+                });
+
+            $data->setAttribute('pd_pkl', $pdPklRows);
+            $data->setAttribute('siswa_baru_dapodik', $siswaBaruDapodik);
+        }
         return $data;
     }
     public function save(){
@@ -457,6 +511,66 @@ class PklController extends Controller
                 );
                 $insert++;
             }
+        } elseif(request()->aksi == 'hapus-pd'){
+            request()->validate([
+                'pkl_id' => 'required',
+                'peserta_didik_id' => 'required',
+            ]);
+            $deleted = DB::transaction(function () {
+                $pklId = request()->pkl_id;
+                $pdId = request()->peserta_didik_id;
+                NilaiPkl::where('pkl_id', $pklId)->where('peserta_didik_id', $pdId)->delete();
+                AbsensiPkl::where('pkl_id', $pklId)->where('peserta_didik_id', $pdId)->delete();
+                return PdPkl::where('pkl_id', $pklId)->where('peserta_didik_id', $pdId)->delete();
+            });
+            $data = $deleted
+                ? [
+                    'color' => 'success',
+                    'title' => 'Berhasil!',
+                    'text' => 'Peserta didik berhasil dihapus dari perencanaan PKL',
+                ]
+                : [
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Peserta didik tidak ditemukan pada perencanaan PKL ini',
+                ];
+            return response()->json($data);
+        } elseif(request()->aksi == 'sync-pd'){
+            request()->validate([
+                'pkl_id' => 'required',
+            ]);
+            $pkl = PraktikKerjaLapangan::find(request()->pkl_id);
+            if (!$pkl) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Rencana Penilaian PKL tidak ditemukan',
+                ]);
+            }
+            $anggotaAktPd = AnggotaAktPd::where('akt_pd_id', $pkl->akt_pd_id)
+                ->whereHas('anggota_rombel', function ($query) use ($pkl) {
+                    $query->where('rombongan_belajar_id', $pkl->rombongan_belajar_id);
+                })
+                ->get()
+                ->unique('peserta_didik_id');
+            $addedCount = 0;
+            foreach ($anggotaAktPd as $anggota) {
+                $pdPkl = PdPkl::firstOrCreate([
+                    'peserta_didik_id' => $anggota->peserta_didik_id,
+                    'pkl_id' => $pkl->pkl_id,
+                ]);
+                if ($pdPkl->wasRecentlyCreated) {
+                    $addedCount++;
+                }
+            }
+            return response()->json([
+                'color' => 'success',
+                'title' => 'Berhasil!',
+                'text' => $addedCount > 0
+                    ? "{$addedCount} peserta didik baru berhasil ditambahkan ke perencanaan PKL"
+                    : 'Tidak ada peserta didik baru yang perlu ditambahkan',
+                'added_count' => $addedCount,
+            ]);
         } elseif(request()->aksi == 'hapus'){
             $find = PraktikKerjaLapangan::find(request()->pkl_id);
             if($find){

@@ -1102,102 +1102,150 @@ function simpan_dudi($data){
             'deleted_at' => NULL,
         ]
     );
-    foreach($data->mou as $mou){
-        $dudi->nama_bidang_usaha = safe_substr($mou->nama_bidang_usaha, 40) ?? '-';
-        $dudi->save();
+    sync_dudi_mou_and_akt_pd($data, request()->sekolah_id, $dudi);
+}
+function sync_dudi_mou_and_akt_pd($data, string $sekolah_id, ?Dudi $dudi = null): void
+{
+    if (!isset($data->mou)) {
+        return;
+    }
+    $syncedMouIds = [];
+    foreach ($data->mou as $mou) {
+        $syncedMouIds[] = $mou->mou_id;
+        if ($dudi) {
+            $dudi->nama_bidang_usaha = safe_substr($mou->nama_bidang_usaha, 40) ?? '-';
+            $dudi->save();
+        }
         Mou::withTrashed()->updateOrCreate(
             [
-                'mou_id' => $mou->mou_id
+                'mou_id' => $mou->mou_id,
             ],
             [
                 'mou_id_dapodik' => $mou->mou_id,
-                'id_jns_ks'			=> $mou->id_jns_ks,
-                'dudi_id'			=> $mou->dudi_id,
-                'dudi_id_dapodik'	=> $mou->dudi_id,
-                'sekolah_id'		=> request()->sekolah_id,
-                'nomor_mou'			=> $mou->nomor_mou,
-                'judul_mou'			=> $mou->judul_mou,
-                'tanggal_mulai'		=> $mou->tanggal_mulai,
-                'tanggal_selesai'	=> ($mou->tanggal_selesai) ? $mou->tanggal_selesai : date('Y-m-d'),
-                'nama_dudi'			=> $mou->nama_dudi,
-                'npwp_dudi'			=> safe_substr($mou->npwp_dudi, 15),
-                'nama_bidang_usaha'	=> safe_substr($mou->nama_bidang_usaha, 40) ?? '-',
-                'telp_kantor'		=> safe_substr($mou->telp_kantor, 20),
-                'fax'				=> safe_substr($mou->fax, 20),
-                'contact_person'	=> $mou->contact_person,
-                'telp_cp'			=> safe_substr($mou->telp_cp, 20),
-                'jabatan_cp'		=> safe_substr($mou->jabatan_cp, 40),
+                'id_jns_ks' => $mou->id_jns_ks,
+                'dudi_id' => $mou->dudi_id,
+                'dudi_id_dapodik' => $mou->dudi_id,
+                'sekolah_id' => $sekolah_id,
+                'nomor_mou' => $mou->nomor_mou,
+                'judul_mou' => $mou->judul_mou,
+                'tanggal_mulai' => $mou->tanggal_mulai,
+                'tanggal_selesai' => ($mou->tanggal_selesai) ? $mou->tanggal_selesai : date('Y-m-d'),
+                'nama_dudi' => $mou->nama_dudi,
+                'npwp_dudi' => safe_substr($mou->npwp_dudi, 15),
+                'nama_bidang_usaha' => safe_substr($mou->nama_bidang_usaha, 40) ?? '-',
+                'telp_kantor' => safe_substr($mou->telp_kantor, 20),
+                'fax' => safe_substr($mou->fax, 20),
+                'contact_person' => $mou->contact_person,
+                'telp_cp' => safe_substr($mou->telp_cp, 20),
+                'jabatan_cp' => safe_substr($mou->jabatan_cp, 40),
                 'last_sync' => Carbon::now()->subDays(30),
                 'deleted_at' => NULL,
             ]
         );
-        foreach($mou->akt_pd as $akt_pd){
-            AktPd::withTrashed()->updateOrCreate(
-                [
-                    'akt_pd_id' => $akt_pd->id_akt_pd
-                ],
-                [
-                    'akt_pd_id_dapodik' => $akt_pd->id_akt_pd,
-                    'sekolah_id'	=> request()->sekolah_id,
-                    'mou_id'		=> $mou->mou_id,
-                    'id_jns_akt_pd'	=> $akt_pd->id_jns_akt_pd,
-                    'judul_akt_pd'	=> $akt_pd->judul_akt_pd,
-                    'sk_tugas'		=> ($akt_pd->sk_tugas) ? $akt_pd->sk_tugas : '-',
-                    'tgl_sk_tugas'	=> $akt_pd->tgl_sk_tugas,
-                    'ket_akt'		=> $akt_pd->ket_akt,
-                    'a_komunal'		=> $akt_pd->a_komunal,
-                    'last_sync'		=> Carbon::now()->subDays(30),
-                    'deleted_at' => NULL,
-                ]
-            );
-            if($akt_pd->anggota_akt_pd){
-                foreach($akt_pd->anggota_akt_pd as $anggota_akt_pd){
-                    if($anggota_akt_pd->registrasi_peserta_didik){
-                        $find = PesertaDidik::find($anggota_akt_pd->registrasi_peserta_didik->peserta_didik_id);
-                        if($find){
-                            $create_anggota_akt_pd = AnggotaAktPd::withTrashed()->updateOrCreate(
-                                [
-                                    'anggota_akt_pd_id' => $anggota_akt_pd->id_ang_akt_pd,
-                                ],
-                                [
-                                    'id_ang_akt_pd' => $anggota_akt_pd->id_ang_akt_pd,
-                                    'sekolah_id'		=> request()->sekolah_id,
-                                    'akt_pd_id'			=> $akt_pd->id_akt_pd,
-                                    'peserta_didik_id'	=> $anggota_akt_pd->registrasi_peserta_didik->peserta_didik_id,
-                                    'nm_pd'				=> $anggota_akt_pd->nm_pd,
-                                    'nipd'				=> $anggota_akt_pd->nipd,
-                                    'jns_peran_pd'		=> $anggota_akt_pd->jns_peran_pd,
-                                    'last_sync' => Carbon::now()->subDays(30),
-                                    'deleted_at' => NULL,
-                                ]
-                            );
-                        }
-                    }
-                }
+        if (isset($mou->akt_pd)) {
+            $syncedAktPdIds = [];
+            foreach ($mou->akt_pd as $akt_pd) {
+                $syncedAktPdIds[] = $akt_pd->id_akt_pd;
+                AktPd::withTrashed()->updateOrCreate(
+                    [
+                        'akt_pd_id' => $akt_pd->id_akt_pd,
+                    ],
+                    [
+                        'akt_pd_id_dapodik' => $akt_pd->id_akt_pd,
+                        'sekolah_id' => $sekolah_id,
+                        'mou_id' => $mou->mou_id,
+                        'id_jns_akt_pd' => $akt_pd->id_jns_akt_pd,
+                        'judul_akt_pd' => $akt_pd->judul_akt_pd,
+                        'sk_tugas' => ($akt_pd->sk_tugas) ? $akt_pd->sk_tugas : '-',
+                        'tgl_sk_tugas' => $akt_pd->tgl_sk_tugas,
+                        'ket_akt' => $akt_pd->ket_akt,
+                        'a_komunal' => $akt_pd->a_komunal,
+                        'last_sync' => Carbon::now()->subDays(30),
+                        'deleted_at' => NULL,
+                    ]
+                );
+                sync_akt_pd_anggota_and_bimbing($akt_pd, $sekolah_id);
             }
-            if($akt_pd->bimbing_pd){
-                foreach($akt_pd->bimbing_pd as $bimbing_pd){
-                    $find = Ptk::withTrashed()->find($bimbing_pd->ptk_id);
-                    if($find){
-                        $create_bimbing_pd = BimbingPd::withTrashed()->updateOrCreate(
-                            [
-                                'bimbing_pd_id' => $bimbing_pd->id_bimb_pd
-                            ],
-                            [
-                                'id_bimb_pd' => $bimbing_pd->id_bimb_pd,
-                                'sekolah_id'		=> request()->sekolah_id,
-                                'akt_pd_id'			=> $akt_pd->id_akt_pd,
-                                'guru_id'			=> $bimbing_pd->ptk_id,
-                                'ptk_id'			=> $bimbing_pd->ptk_id,
-                                'urutan_pembimbing'	=> $bimbing_pd->urutan_pembimbing,
-                                'last_sync' => Carbon::now()->subDays(30),
-                                'deleted_at' => NULL,
-                            ]
-                        );
-                    }
+            $pruneAktPd = AktPd::where('mou_id', $mou->mou_id);
+            if (!empty($syncedAktPdIds)) {
+                $pruneAktPd->whereNotIn('akt_pd_id', $syncedAktPdIds);
+            }
+            $pruneAktPd->delete();
+        }
+    }
+    $pruneMou = Mou::where('dudi_id', $data->dudi_id);
+    if (!empty($syncedMouIds)) {
+        $pruneMou->whereNotIn('mou_id', $syncedMouIds);
+    }
+    $pruneMou->delete();
+}
+function sync_akt_pd_anggota_and_bimbing($akt_pd, string $sekolah_id): void
+{
+    if (isset($akt_pd->anggota_akt_pd)) {
+        $syncedAnggotaIds = [];
+        foreach ($akt_pd->anggota_akt_pd as $anggota_akt_pd) {
+            if (!empty($anggota_akt_pd->id_ang_akt_pd)) {
+                $syncedAnggotaIds[] = $anggota_akt_pd->id_ang_akt_pd;
+            }
+            if (!empty($anggota_akt_pd->registrasi_peserta_didik)) {
+                $find = PesertaDidik::find($anggota_akt_pd->registrasi_peserta_didik->peserta_didik_id);
+                if ($find) {
+                    AnggotaAktPd::withTrashed()->updateOrCreate(
+                        [
+                            'anggota_akt_pd_id' => $anggota_akt_pd->id_ang_akt_pd,
+                        ],
+                        [
+                            'id_ang_akt_pd' => $anggota_akt_pd->id_ang_akt_pd,
+                            'sekolah_id' => $sekolah_id,
+                            'akt_pd_id' => $akt_pd->id_akt_pd,
+                            'peserta_didik_id' => $anggota_akt_pd->registrasi_peserta_didik->peserta_didik_id,
+                            'nm_pd' => $anggota_akt_pd->nm_pd,
+                            'nipd' => $anggota_akt_pd->nipd,
+                            'jns_peran_pd' => $anggota_akt_pd->jns_peran_pd,
+                            'last_sync' => Carbon::now()->subDays(30),
+                            'deleted_at' => NULL,
+                        ]
+                    );
                 }
             }
         }
+        $pruneAnggota = AnggotaAktPd::where('akt_pd_id', $akt_pd->id_akt_pd);
+        if (!empty($syncedAnggotaIds)) {
+            $pruneAnggota->whereNotIn('anggota_akt_pd_id', $syncedAnggotaIds);
+        }
+        $pruneAnggota->delete();
+    }
+
+    if (isset($akt_pd->bimbing_pd)) {
+        $syncedBimbingIds = [];
+        foreach ($akt_pd->bimbing_pd as $bimbing_pd) {
+            if (!empty($bimbing_pd->id_bimb_pd)) {
+                $syncedBimbingIds[] = $bimbing_pd->id_bimb_pd;
+            }
+            $find = Ptk::withTrashed()->find($bimbing_pd->ptk_id);
+            if ($find) {
+                BimbingPd::withTrashed()->updateOrCreate(
+                    [
+                        'bimbing_pd_id' => $bimbing_pd->id_bimb_pd,
+                    ],
+                    [
+                        'id_bimb_pd' => $bimbing_pd->id_bimb_pd,
+                        'sekolah_id' => $sekolah_id,
+                        'akt_pd_id' => $akt_pd->id_akt_pd,
+                        'guru_id' => $bimbing_pd->ptk_id,
+                        'ptk_id' => $bimbing_pd->ptk_id,
+                        'urutan_pembimbing' => $bimbing_pd->urutan_pembimbing,
+                        'last_sync' => Carbon::now()->subDays(30),
+                        'deleted_at' => NULL,
+                    ]
+                );
+            }
+        }
+        $pruneBimbing = BimbingPd::where('akt_pd_id', $akt_pd->id_akt_pd);
+        if (!empty($syncedBimbingIds)) {
+            $pruneBimbing->whereNotIn('bimbing_pd_id', $syncedBimbingIds);
+        }
+        $pruneBimbing->delete();
     }
 }
 function simpan_anggota_matpil($data){
