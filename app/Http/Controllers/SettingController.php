@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use App\Services\PasswordBawaan;
 use App\Services\FotoSiswa;
@@ -20,6 +21,7 @@ use App\Services\BackupScheduleService;
 use App\Services\PostgresRestoreService;
 use App\Services\SemesterBackupService;
 use App\Services\SemesterGraphService;
+use App\Services\StructuralRoleCarryOverService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use App\Models\Role;
@@ -191,6 +193,7 @@ class SettingController extends Controller
         $s = Semester::find($request->semester_id);
         $s->periode_aktif = 1;
         $s->save();
+        app(StructuralRoleCarryOverService::class)->carryOverIfNeeded($s, $request->sekolah_id);
         if($request->tanggal_rapor){
             Setting::updateOrCreate(
                 [

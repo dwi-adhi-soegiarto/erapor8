@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\PasswordBawaan;
+use App\Services\StructuralRoleCarryOverService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
@@ -142,6 +143,7 @@ class AuthController extends Controller
             'display_name' => $semester->nama,
             'description' => $semester->nama,
         ]);
+        app(StructuralRoleCarryOverService::class)->carryOverIfNeeded($semester, $user->sekolah_id);
         if($user->sekolah_id && !$user->peserta_didik_id && !$user->guru_id){
             if(!$user->hasRole('admin', $semester->nama)){
                 $user->addRole('admin', $team);
