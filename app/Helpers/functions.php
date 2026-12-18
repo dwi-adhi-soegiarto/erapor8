@@ -955,6 +955,31 @@ function simpan_reconcile_pd_aktif($data){
         ->whereNotIn('peserta_didik_id', $activeIds)
         ->delete();
 }
+function simpan_reconcile_anggota_ekskul($data){
+    $data = array_to_object($data);
+    $rawIds = isset($data->active_ids) ? (array) $data->active_ids : [];
+    $activeIds = array_values(array_filter($rawIds, fn($id) => is_string($id) && $id !== ''));
+    $allowEmpty = !empty($data->allow_empty);
+    if (empty($activeIds) && !$allowEmpty) {
+        return 0;
+    }
+    $sekolahId = request()->sekolah_id;
+    $semesterId = $data->semester_id ?? request()->semester_id;
+    if (!$sekolahId || !$semesterId) {
+        return 0;
+    }
+    $query = AnggotaRombel::where('sekolah_id', $sekolahId)
+        ->where('semester_id', $semesterId)
+        ->whereHas('rombongan_belajar', function($q) use ($sekolahId, $semesterId){
+            $q->where('sekolah_id', $sekolahId)
+                ->where('semester_id', $semesterId)
+                ->where('jenis_rombel', 51);
+        });
+    if (!empty($activeIds)) {
+        $query->whereNotIn('anggota_rombel_id', $activeIds);
+    }
+    return $query->delete();
+}
 function simpan_pd_aktif($data){
     $data = array_to_object($data);
     simpan_pd($data, NULL);
