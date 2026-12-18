@@ -129,7 +129,7 @@ class PenilaianController extends Controller
             foreach(request()->akhir as $anggota_rombel_id => $nilai_akhir){
                 $anggota_id[] = $anggota_rombel_id;
                 $insert++;
-                if($nilai_akhir >= 0 && $nilai_akhir <= 100){
+                if(is_numeric($nilai_akhir) && $nilai_akhir >= 0 && $nilai_akhir <= 100){
                     NilaiAkhir::updateOrCreate(
                         [
                             'sekolah_id' => request()->sekolah_id,
