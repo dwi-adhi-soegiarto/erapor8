@@ -1528,6 +1528,7 @@ const openMapelRombelDetail = async (mapelItem, rombelItem) => {
           :siswa="arrayData.fork_semester.data_siswa"
           :pembelajaran="arrayData.fork_semester.pembelajaran"
           :mapel-terlewati="arrayData.fork_semester.mapel_terlewati ?? []"
+          :mapel-duplikat="arrayData.fork_semester.mapel_duplikat ?? []"
           :merdeka="!!arrayData.fork_semester.merdeka"
           :is-ppa="!!arrayData.fork_semester.is_ppa"
         />

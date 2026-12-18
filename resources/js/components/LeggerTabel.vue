@@ -10,6 +10,7 @@ const props = defineProps({
   siswa: { type: Array, required: true },
   pembelajaran: { type: Array, required: true },
   mapelTerlewati: { type: Array, default: () => [] },
+  mapelDuplikat: { type: Array, default: () => [] },
   merdeka: { type: Boolean, default: false },
   isPpa: { type: Boolean, default: false },
 })
@@ -100,6 +101,18 @@ const gayaBaris = peringkat => WARNA[peringkat] ? { backgroundColor: WARNA[perin
       <ul class="ps-4 mb-0 text-body-2">
         <li v-for="item in mapelTerlewati" :key="item.pembelajaran_id">
           <strong>{{ item.nama_mata_pelajaran }}</strong> ({{ item.nama_rombel }}) &mdash; {{ item.alasan }}
+        </li>
+      </ul>
+    </VAlert>
+  </VCardText>
+  <VCardText v-if="mapelDuplikat.length" class="pb-0">
+    <VAlert type="error" variant="tonal" density="compact">
+      <div class="font-weight-medium mb-1">
+        Terdeteksi {{ mapelDuplikat.length }} keanggotaan Mapel Pilihan ganda untuk mata pelajaran yang sama (periksa di Dapodik / menu Rombongan Belajar):
+      </div>
+      <ul class="ps-4 mb-0 text-body-2">
+        <li v-for="item in mapelDuplikat" :key="`${item.peserta_didik_id}-${item.mata_pelajaran_id ?? item.nama_mata_pelajaran}`">
+          <strong>{{ item.nama_siswa }}</strong> &mdash; {{ item.nama_mata_pelajaran }} ({{ (item.rombongan_belajar ?? []).join(', ') }})
         </li>
       </ul>
     </VAlert>

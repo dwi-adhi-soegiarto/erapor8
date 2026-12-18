@@ -33,6 +33,7 @@ const arrayData = ref({
   siswa: [],
   pembelajaran: [],
   mapel_terlewati: [],
+  mapel_duplikat: [],
   legger_akhir: null,
 })
 const fetchData = async () => {
@@ -57,6 +58,7 @@ const fetchData = async () => {
     arrayData.value.siswa = getData.data_siswa
     arrayData.value.pembelajaran = getData.pembelajaran
     arrayData.value.mapel_terlewati = getData.mapel_terlewati ?? []
+    arrayData.value.mapel_duplikat = getData.mapel_duplikat ?? []
   } catch (error) {
     console.error(error);
   } finally {
@@ -139,7 +141,7 @@ const unduhLegger = () => {
     </template>
     <template v-else>
       <LeggerTabel v-if="arrayData.siswa.length" :siswa="arrayData.siswa" :pembelajaran="arrayData.pembelajaran"
-        :mapel-terlewati="arrayData.mapel_terlewati" :merdeka="!!defaultForm.merdeka" :is-ppa="!!defaultForm.is_ppa" v-model:urut="urut" />
+        :mapel-terlewati="arrayData.mapel_terlewati" :mapel-duplikat="arrayData.mapel_duplikat" :merdeka="!!defaultForm.merdeka" :is-ppa="!!defaultForm.is_ppa" v-model:urut="urut" />
     </template>
   </VCard>
 </template>

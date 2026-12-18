@@ -27,7 +27,7 @@ class LegerServicePreviewTest extends TestCase
             'peserta_didik' => 'peserta_didik_id, nama, nisn',
             'anggota_rombel' => 'anggota_rombel_id, peserta_didik_id, rombongan_belajar_id, semester_id, sekolah_id',
             'absensi' => 'anggota_rombel_id, sakit, izin, alpa',
-            'pembelajaran' => 'pembelajaran_id, rombongan_belajar_id, nama_mata_pelajaran, kelompok_id, no_urut, induk_pembelajaran_id, rasio_p, rasio_k',
+            'pembelajaran' => 'pembelajaran_id, rombongan_belajar_id, mata_pelajaran_id, nama_mata_pelajaran, kelompok_id, no_urut, induk_pembelajaran_id, rasio_p, rasio_k',
             'nilai_akhir' => 'pembelajaran_id, anggota_rombel_id, kompetensi_id, nilai',
             'rombel_4_tahun' => 'rombongan_belajar_id',
         ];
@@ -123,6 +123,36 @@ class LegerServicePreviewTest extends TestCase
         $skippedNames = collect($result['mapel_terlewati'])->pluck('nama_mata_pelajaran')->all();
         $this->assertEqualsCanonicalizing(['Mapel Tanpa Kelompok', 'Mapel Tanpa Urut'], $skippedNames);
         $this->assertNotContains('Sub Mapel Agama', $skippedNames);
+        $this->assertSame([], $result['mapel_duplikat']);
+    }
+
+    public function test_leger_service_detects_duplicate_elective_enrollment_for_same_subject(): void
+    {
+        DB::table('pembelajaran')
+            ->where('pembelajaran_id', 'Lain')
+            ->update([
+                'mata_pelajaran_id' => 'MAPEL_DUP',
+                'nama_mata_pelajaran' => 'PilihanA',
+            ]);
+        DB::table('pembelajaran')
+            ->where('pembelajaran_id', 'PilihanA')
+            ->update(['mata_pelajaran_id' => 'MAPEL_DUP']);
+
+        DB::table('anggota_rombel')->insert([
+            'anggota_rombel_id' => 'LainAnggota',
+            'peserta_didik_id' => 'p',
+            'rombongan_belajar_id' => 'Lain',
+            'semester_id' => '20251',
+            'sekolah_id' => 'k',
+        ]);
+
+        $rombel = RombonganBelajar::with(['kurikulum'])->findOrFail('Utama');
+        $result = app(LegerService::class)->getLeggerSemester($rombel, 'k', '20251', false);
+
+        $this->assertCount(1, $result['mapel_duplikat']);
+        $this->assertSame('SISWA SATU', $result['mapel_duplikat'][0]['nama_siswa']);
+        $this->assertSame('MAPEL_DUP', $result['mapel_duplikat'][0]['mata_pelajaran_id']);
+        $this->assertEqualsCanonicalizing(['PilihanA', 'Lain'], $result['mapel_duplikat'][0]['rombongan_belajar']);
     }
 
     public function test_walas_and_monitoring_controllers_return_electives_and_skipped_subjects(): void

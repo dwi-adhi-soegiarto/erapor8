@@ -20,6 +20,7 @@ class LegerService
                 'data_siswa' => collect(),
                 'pembelajaran' => collect(),
                 'mapel_terlewati' => [],
+                'mapel_duplikat' => [],
                 'is_ppa' => is_ppa($semesterId),
                 'is_new_ppa' => is_new_ppa($semesterId),
             ];
@@ -93,15 +94,74 @@ class LegerService
             ->values()
             ->all();
 
+        $mapelDuplikat = $this->detectDuplicateElectives($dataSiswa, $pembelajaran);
+
         return [
             'merdeka' => $rombel->kurikulum ? merdeka($rombel->kurikulum->nama_kurikulum) : false,
             'rombel' => $rombel,
             'data_siswa' => $dataSiswa,
             'pembelajaran' => $pembelajaran,
             'mapel_terlewati' => $mapelTerlewati,
+            'mapel_duplikat' => $mapelDuplikat,
             'is_ppa' => is_ppa($rombel->semester_id),
             'is_new_ppa' => is_new_ppa($rombel->semester_id),
         ];
+    }
+
+    /**
+     * Mendeteksi murid yang terdaftar di >1 rombel mapel pilihan (jenis_rombel 16)
+     * untuk mata pelajaran yang sama dalam satu semester.
+     */
+    private function detectDuplicateElectives($dataSiswa, $pembelajaran): array
+    {
+        $pilihanByRombel = $pembelajaran
+            ->filter(fn (Pembelajaran $item) => (int) ($item->rombongan_belajar?->jenis_rombel ?? 0) === 16)
+            ->groupBy('rombongan_belajar_id');
+
+        if ($pilihanByRombel->isEmpty()) {
+            return [];
+        }
+
+        $duplicates = [];
+
+        foreach ($dataSiswa as $siswa) {
+            $rombelIds = $siswa->all_anggota_pilihan
+                ->pluck('rombongan_belajar_id')
+                ->filter()
+                ->unique();
+
+            if ($rombelIds->count() < 2) {
+                continue;
+            }
+
+            $enrolledSubjects = $rombelIds
+                ->flatMap(fn ($id) => $pilihanByRombel->get($id, collect()))
+                ->groupBy(function (Pembelajaran $item): string {
+                    $mapelId = trim((string) ($item->mata_pelajaran_id ?? ''));
+                    if ($mapelId !== '') {
+                        return 'id:' . $mapelId;
+                    }
+
+                    return 'name:' . mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $item->nama_mata_pelajaran)) ?? '');
+                });
+
+            foreach ($enrolledSubjects as $items) {
+                if ($items->count() < 2) {
+                    continue;
+                }
+
+                $first = $items->first();
+                $duplicates[] = [
+                    'peserta_didik_id' => $siswa->peserta_didik_id,
+                    'nama_siswa' => $siswa->nama,
+                    'mata_pelajaran_id' => $first->mata_pelajaran_id,
+                    'nama_mata_pelajaran' => $first->nama_mata_pelajaran,
+                    'rombongan_belajar' => $items->map(fn (Pembelajaran $p) => $p->rombongan_belajar?->nama ?? '-')->values()->all(),
+                ];
+            }
+        }
+
+        return $duplicates;
     }
 
     private function formatUnmappedReason($kelompokId, $noUrut): string
