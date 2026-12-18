@@ -19,6 +19,7 @@ $topScripts = @(
     "sync-upstream.ps1",
     "export-patch.ps1",
     "restore-custom.ps1",
+    "apply-custom.bat",
     "toggle-backup-schedule.ps1",
     "install-tools.ps1"
 )

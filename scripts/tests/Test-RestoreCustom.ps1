@@ -112,10 +112,12 @@ try {
     Assert-True ($backedUpContent -eq 'installer-version') "Git mode: backed up Feature.php content mismatch. Got: '$backedUpContent'"
 
     # =========================================================================
-    # (b) Offline -PatchZip Mode
+    # (b) Offline -PatchZip + -VendorZip + DeletedFiles Mode
     # =========================================================================
     $patchSrc = Join-Path $tempRoot 'patch_src'
     $zipPath = Join-Path $tempRoot 'erapor-custom-patch.zip'
+    $vendorSrc = Join-Path $tempRoot 'vendor_src'
+    $vendorZipPath = Join-Path $tempRoot 'vendor.zip'
     $targetOffline = Join-Path $tempRoot 'target_offline'
     $backupOffline = Join-Path $tempRoot 'backup_offline'
 
@@ -124,20 +126,34 @@ try {
     'offline-patch-feature' | Set-Content -Path (Join-Path $patchSrc 'app\Custom\Feature.php') -Encoding UTF8
     '{"offline":true}' | Set-Content -Path (Join-Path $patchSrc 'public\build\manifest.json') -Encoding UTF8
     'APP_KEY=should-not-overwrite' | Set-Content -Path (Join-Path $patchSrc '.env') -Encoding UTF8
+    @(
+        'Commit: deadbeef',
+        'Timestamp: 2026-12-18T09:00:00+07:00',
+        'UpstreamRef: origin/main',
+        'DeletedFiles (1):',
+        '  app/Obsolete.php'
+    ) | Set-Content -Path (Join-Path $patchSrc 'custom-patch-info.txt') -Encoding UTF8
+
+    New-Item -ItemType Directory -Path (Join-Path $vendorSrc 'vendor\laravel\socialite') -Force | Out-Null
+    '<?php // socialite' | Set-Content -Path (Join-Path $vendorSrc 'vendor\laravel\socialite\Socialite.php') -Encoding UTF8
 
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $tarOut = & tar -a -c -f $zipPath -C $patchSrc 'app/Custom/Feature.php' 'public/build/manifest.json' '.env' 2>&1
+        $tarOut = & tar -a -c -f $zipPath -C $patchSrc 'app/Custom/Feature.php' 'public/build/manifest.json' '.env' 'custom-patch-info.txt' 2>&1
         $tarExit = $LASTEXITCODE
+        $vendorTarOut = & tar -a -c -f $vendorZipPath -C $vendorSrc 'vendor' 2>&1
+        $vendorTarExit = $LASTEXITCODE
     }
     finally {
         $ErrorActionPreference = $prevEap
     }
     Assert-True ($tarExit -eq 0) "Failed to create test patch zip: $($tarOut | Out-String)"
+    Assert-True ($vendorTarExit -eq 0) "Failed to create test vendor zip: $($vendorTarOut | Out-String)"
 
-    New-Item -ItemType Directory -Path $targetOffline -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $targetOffline 'app') -Force | Out-Null
     'APP_KEY=local-secret' | Set-Content -Path (Join-Path $targetOffline '.env') -Encoding UTF8
+    '<?php // obsolete' | Set-Content -Path (Join-Path $targetOffline 'app\Obsolete.php') -Encoding UTF8
 
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -145,6 +161,7 @@ try {
         $offlineOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $RestoreScript `
             -RepoPath $targetOffline `
             -PatchZip $zipPath `
+            -VendorZip $vendorZipPath `
             -OfflinePatchOnly `
             -BackupRoot $backupOffline `
             -SkipArtisan 2>&1
@@ -168,6 +185,12 @@ try {
     Assert-True (Test-Path $offlineManifestPath) "Offline mode: public/build/manifest.json not restored"
     $offlineManifest = (Get-Content -Path $offlineManifestPath -Raw).Trim()
     Assert-True ($offlineManifest -eq '{"offline":true}') "Offline mode: public/build/manifest.json content mismatch. Got: '$offlineManifest'"
+
+    $obsoletePath = Join-Path $targetOffline 'app\Obsolete.php'
+    Assert-True (-not (Test-Path $obsoletePath)) "Offline mode: DeletedFiles entry app/Obsolete.php should have been removed"
+
+    $vendorSocialitePath = Join-Path $targetOffline 'vendor\laravel\socialite\Socialite.php'
+    Assert-True (Test-Path $vendorSocialitePath) "Offline mode: vendor/laravel/socialite/Socialite.php was not extracted from VendorZip"
 
     Write-Host 'PASS: All restore-custom tests passed.'
     exit 0

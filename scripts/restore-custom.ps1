@@ -4,6 +4,7 @@ param(
     [string]$OriginUrl = 'https://github.com/eraporsmk/erapor8.git',
     [string]$TargetBranch = 'lokal/erapor-sekolah',
     [string]$PatchZip = '',
+    [string]$VendorZip = '',
     [switch]$OfflinePatchOnly,
     [string]$BackupRoot = 'C:\eRaporSMK\custom-tools',
     [switch]$SkipBuild,
@@ -105,9 +106,90 @@ function Ensure-SafeDirectory {
     }
 }
 
+function Remove-DeletedFilesFromInfo {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Repo
+    )
+
+    $infoPath = Join-Path $Repo 'custom-patch-info.txt'
+    if (-not (Test-Path -LiteralPath $infoPath)) {
+        return
+    }
+
+    $inDeletedSection = $false
+    $lines = Get-Content -LiteralPath $infoPath -ErrorAction Stop
+    foreach ($line in $lines) {
+        $text = $line.ToString()
+        if ($text -match '^DeletedFiles\s*\(') {
+            $inDeletedSection = $true
+            continue
+        }
+        if (-not $inDeletedSection) {
+            continue
+        }
+        if ($text -notmatch '^\s+') {
+            break
+        }
+
+        $rel = $text.Trim().Replace('\', '/')
+        if ([string]::IsNullOrWhiteSpace($rel) -or $rel -eq '(none)') {
+            continue
+        }
+        if ($rel -match '^\.env' -or $rel -match '^storage/' -or $rel -match '\.\.') {
+            continue
+        }
+
+        $targetFile = Join-Path $Repo ($rel.Replace('/', '\'))
+        if (Test-Path -LiteralPath $targetFile -PathType Leaf) {
+            Remove-Item -LiteralPath $targetFile -Force
+            Write-Host "[INFO] Removed deleted file: $rel"
+        }
+    }
+
+    Remove-Item -LiteralPath $infoPath -Force -ErrorAction SilentlyContinue
+}
+
+function Expand-VendorArchive {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ArchivePath,
+        [Parameter(Mandatory = $true)]
+        [string]$Repo
+    )
+
+    Write-Host "[INFO] Extracting vendor dependencies from $ArchivePath to $Repo..."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & tar -xf $ArchivePath -C $Repo
+        $tarCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    if ($tarCode -ne 0) {
+        throw "vendor.zip extraction failed with exit code $tarCode"
+    }
+}
+
 try {
     if (-not (Test-Path $RepoPath)) {
         New-Item -ItemType Directory -Path $RepoPath -Force | Out-Null
+    }
+
+    if ([string]::IsNullOrWhiteSpace($PatchZip)) {
+        $siblingPatch = Join-Path $PSScriptRoot 'erapor-custom-patch.zip'
+        if (Test-Path -LiteralPath $siblingPatch) {
+            $PatchZip = $siblingPatch
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($VendorZip)) {
+        $siblingVendor = Join-Path $PSScriptRoot 'vendor.zip'
+        if (Test-Path -LiteralPath $siblingVendor) {
+            $VendorZip = $siblingVendor
+        }
     }
 
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
@@ -143,6 +225,12 @@ try {
         if ($tarCode -ne 0) {
             Write-Host "[ERROR] tar extraction failed with exit code $tarCode"
             exit 1
+        }
+
+        Remove-DeletedFilesFromInfo -Repo $RepoPath
+
+        if (-not [string]::IsNullOrWhiteSpace($VendorZip) -and (Test-Path -LiteralPath $VendorZip)) {
+            Expand-VendorArchive -ArchivePath $VendorZip -Repo $RepoPath
         }
     }
     else {
@@ -211,13 +299,17 @@ try {
         Invoke-GitCapture -Repo $RepoPath -GitArgs @('checkout', '-B', $TargetBranch, $remoteRef) | Out-Null
 
         if (-not $SkipBuild) {
+            $composerCmd = Get-Command composer -ErrorAction SilentlyContinue
+            if ($composerCmd) {
+                Write-Host '[INFO] Running composer install --no-dev --optimize-autoloader...'
+                Invoke-CheckedCommand -FilePath 'composer' -ArgumentList @('install', '--no-dev', '--optimize-autoloader') -WorkingDirectory $RepoPath
+            }
+            elseif (-not [string]::IsNullOrWhiteSpace($VendorZip) -and (Test-Path -LiteralPath $VendorZip)) {
+                Expand-VendorArchive -ArchivePath $VendorZip -Repo $RepoPath
+            }
+
             $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
             if ($npmCmd) {
-                $composerCmd = Get-Command composer -ErrorAction SilentlyContinue
-                if ($composerCmd) {
-                    Write-Host '[INFO] Running composer install --no-dev --optimize-autoloader...'
-                    Invoke-CheckedCommand -FilePath 'composer' -ArgumentList @('install', '--no-dev', '--optimize-autoloader') -WorkingDirectory $RepoPath
-                }
                 Write-Host '[INFO] Running npm run build...'
                 Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build') -WorkingDirectory $RepoPath
             }
@@ -244,8 +336,16 @@ try {
 
     if (-not $SkipArtisan) {
         $phpBin = Resolve-PhpBinary
+        Write-Host '[INFO] Running artisan optimize:clear...'
+        Invoke-CheckedCommand -FilePath $phpBin -ArgumentList @('artisan', 'optimize:clear') -WorkingDirectory $RepoPath
         Write-Host '[INFO] Running artisan app:update...'
         Invoke-CheckedCommand -FilePath $phpBin -ArgumentList @('artisan', 'app:update') -WorkingDirectory $RepoPath
+        Write-Host '[INFO] Running artisan app:update-smt...'
+        Invoke-CheckedCommand -FilePath $phpBin -ArgumentList @('artisan', 'app:update-smt') -WorkingDirectory $RepoPath
+        Write-Host '[INFO] Running artisan config:cache...'
+        Invoke-CheckedCommand -FilePath $phpBin -ArgumentList @('artisan', 'config:cache') -WorkingDirectory $RepoPath
+        Write-Host '[INFO] Running artisan route:cache...'
+        Invoke-CheckedCommand -FilePath $phpBin -ArgumentList @('artisan', 'route:cache') -WorkingDirectory $RepoPath
     }
 
     Write-Host '[INFO] Restore completed successfully.'

@@ -93,17 +93,24 @@ try {
     New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
     '{"resources/js/custom.js":{"file":"assets/custom.js"}}' | Set-Content -Path (Join-Path $buildDir 'manifest.json') -Encoding UTF8
 
-    # Ensure working tree is clean for the git-tracked files, or ignore untracked public/build via .gitignore
-    'public/build/' | Set-Content -Path (Join-Path $workRepo '.gitignore') -Encoding UTF8
+    # Untracked dummy vendor package (vendor/laravel/socialite/Socialite.php)
+    $vendorDir = Join-Path $workRepo 'vendor\laravel\socialite'
+    New-Item -ItemType Directory -Path $vendorDir -Force | Out-Null
+    '<?php // socialite' | Set-Content -Path (Join-Path $vendorDir 'Socialite.php') -Encoding UTF8
+
+    # Ensure working tree is clean for the git-tracked files, or ignore untracked public/build and vendor via .gitignore
+    @('public/build/', 'vendor/') | Set-Content -Path (Join-Path $workRepo '.gitignore') -Encoding UTF8
     Invoke-Git @('-C', $workRepo, 'add', '.gitignore') | Out-Null
-    Invoke-Git @('-C', $workRepo, 'commit', '-m', 'chore: ignore public/build') | Out-Null
+    Invoke-Git @('-C', $workRepo, 'commit', '-m', 'chore: ignore public/build and vendor') | Out-Null
 
     Assert-True (Test-Path $ExportScript) "export-patch.ps1 not found at $ExportScript"
+
+    $carryOverZip = Join-Path $tempRoot 'out\erapor-custom-carryover.zip'
 
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $scriptOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $ExportScript -RepoPath $workRepo -OutputZip $outputZip -UpstreamRef 'origin/main' -SkipBuild 2>&1
+        $scriptOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $ExportScript -RepoPath $workRepo -OutputZip $outputZip -CarryOverZip $carryOverZip -UpstreamRef 'origin/main' -SkipBuild 2>&1
         $scriptExit = $LASTEXITCODE
     }
     finally {
@@ -150,6 +157,30 @@ try {
 
     # Verify temporary custom-patch-info.txt was cleaned up from repo
     Assert-True (-not (Test-Path (Join-Path $workRepo 'custom-patch-info.txt'))) 'Temporary custom-patch-info.txt should be removed from repo.'
+
+    # (c) Carry-over bundle verification
+    Assert-True (Test-Path $carryOverZip) "Expected carry-over zip at $carryOverZip"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $carryEntriesRaw = & tar -tf $carryOverZip 2>&1
+        $carryTarExit = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+    Assert-True ($carryTarExit -eq 0) "tar -tf carryOverZip failed with exit code $carryTarExit"
+    $carryEntries = @($carryEntriesRaw | ForEach-Object { $_.ToString().Trim().Replace('\', '/').TrimEnd('/') } | Where-Object { $_ })
+    $expectedCarry = @(
+        'apply-custom.bat',
+        'restore-custom.ps1',
+        'lib/Common.ps1',
+        'erapor-custom-patch.zip',
+        'vendor.zip'
+    )
+    foreach ($item in $expectedCarry) {
+        Assert-True ($carryEntries -contains $item) "Expected '$item' in carry-over bundle. Actual entries: $($carryEntries -join ', ')"
+    }
 
     Write-Host '[PASS] Test-ExportPatch.ps1 passed all assertions.'
     exit 0

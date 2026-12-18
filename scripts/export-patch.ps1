@@ -1,8 +1,10 @@
 param(
     [string]$RepoPath = 'C:\eRaporSMK\dataweb',
     [string]$OutputZip = 'C:\eRaporSMK\custom-tools\erapor-custom-patch.zip',
+    [string]$CarryOverZip = 'C:\eRaporSMK\custom-tools\erapor-custom-carryover.zip',
     [string]$UpstreamRef = 'origin/main',
     [switch]$SkipBuild,
+    [switch]$SkipVendor,
     [switch]$AllowDirty
 )
 
@@ -36,6 +38,7 @@ function Invoke-GitCapture {
 
 $infoFilePath = $null
 $filesFromPath = $null
+$carryStagingDir = $null
 
 try {
     if (-not (Test-Path $RepoPath)) {
@@ -164,6 +167,79 @@ try {
     }
 
     Write-Host "[OK] Exported custom patch bundle to $OutputZip ($($filesToPackage.Count) entries)."
+
+    if (-not [string]::IsNullOrWhiteSpace($CarryOverZip)) {
+        $carryStagingDir = Join-Path $env:TEMP ('erapor_carryover_' + [guid]::NewGuid().ToString('N'))
+        $carryLibDir = Join-Path $carryStagingDir 'lib'
+        New-Item -ItemType Directory -Path $carryLibDir -Force | Out-Null
+
+        $requiredLauncher = Join-Path $PSScriptRoot 'apply-custom.bat'
+        $requiredRestore = Join-Path $PSScriptRoot 'restore-custom.ps1'
+        $requiredCommon = Join-Path $PSScriptRoot 'lib\Common.ps1'
+
+        foreach ($req in @($requiredLauncher, $requiredRestore, $requiredCommon)) {
+            if (-not (Test-Path -LiteralPath $req)) {
+                throw "Required carry-over component not found: $req"
+            }
+        }
+
+        Copy-Item -LiteralPath $requiredLauncher -Destination (Join-Path $carryStagingDir 'apply-custom.bat') -Force
+        Copy-Item -LiteralPath $requiredRestore -Destination (Join-Path $carryStagingDir 'restore-custom.ps1') -Force
+        Copy-Item -LiteralPath $requiredCommon -Destination (Join-Path $carryLibDir 'Common.ps1') -Force
+        Copy-Item -LiteralPath $OutputZip -Destination (Join-Path $carryStagingDir 'erapor-custom-patch.zip') -Force
+
+        $carryItems = New-Object System.Collections.Generic.List[string]
+        $carryItems.Add('apply-custom.bat')
+        $carryItems.Add('restore-custom.ps1')
+        $carryItems.Add('lib/Common.ps1')
+        $carryItems.Add('erapor-custom-patch.zip')
+
+        $vendorDir = Join-Path $RepoPath 'vendor'
+        if (-not $SkipVendor -and (Test-Path -LiteralPath $vendorDir)) {
+            $stagedVendorZip = Join-Path $carryStagingDir 'vendor.zip'
+            Write-Host "[INFO] Packaging vendor/ into vendor.zip..."
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $vendorTarOut = & tar -a -c -f $stagedVendorZip -C $RepoPath 'vendor' 2>&1
+                $vendorTarExit = $LASTEXITCODE
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if ($vendorTarExit -ne 0) {
+                $details = ($vendorTarOut | Out-String).Trim()
+                throw "vendor.zip packaging failed with exit code ${vendorTarExit}: $details"
+            }
+            $carryItems.Add('vendor.zip')
+        }
+
+        $carryOutDir = Split-Path -Parent $CarryOverZip
+        if ($carryOutDir -and -not (Test-Path -LiteralPath $carryOutDir)) {
+            New-Item -ItemType Directory -Path $carryOutDir -Force | Out-Null
+        }
+        if (Test-Path -LiteralPath $CarryOverZip) {
+            Remove-Item -LiteralPath $CarryOverZip -Force
+        }
+
+        Write-Host "[INFO] Building portable carry-over bundle at $CarryOverZip..."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $carryTarOut = & tar -a -c -f $CarryOverZip -C $carryStagingDir @($carryItems.ToArray()) 2>&1
+            $carryTarExit = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($carryTarExit -ne 0) {
+            $details = ($carryTarOut | Out-String).Trim()
+            throw "Carry-over bundle packaging failed with exit code ${carryTarExit}: $details"
+        }
+
+        Write-Host "[OK] Exported portable carry-over bundle to $CarryOverZip ($($carryItems.Count) entries)."
+    }
+
     exit 0
 }
 catch {
@@ -176,5 +252,8 @@ finally {
     }
     if ($filesFromPath -and (Test-Path $filesFromPath)) {
         Remove-Item -Path $filesFromPath -Force -ErrorAction SilentlyContinue
+    }
+    if ($carryStagingDir -and (Test-Path $carryStagingDir)) {
+        Remove-Item -Path $carryStagingDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
