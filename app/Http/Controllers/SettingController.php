@@ -879,11 +879,28 @@ class SettingController extends Controller
     }
     private function hasMapelPkl($guruId, $semesterId): bool
     {
-        return Pembelajaran::where('semester_id', $semesterId)
+        $hasDirectMapelPkl = Pembelajaran::where('semester_id', $semesterId)
             ->where('mata_pelajaran_id', 800001000)
             ->where(function($query) use ($guruId){
                 $query->where('guru_id', $guruId)
                     ->orWhere('guru_pengajar_id', $guruId);
+            })
+            ->exists();
+
+        if ($hasDirectMapelPkl) {
+            return true;
+        }
+
+        return RombonganBelajar::where('semester_id', $semesterId)
+            ->whereHas('pembelajaran', function ($query) use ($semesterId) {
+                $query->where('semester_id', $semesterId)
+                    ->where('mata_pelajaran_id', 800001000);
+            })
+            ->whereHas('anggota_rombel', function ($query) use ($semesterId, $guruId) {
+                $query->where('semester_id', $semesterId)
+                    ->whereHas('peserta_didik.anggota_akt_pd.akt_pd.bimbing_pd', function ($q) use ($guruId) {
+                        $q->where('guru_id', $guruId);
+                    });
             })
             ->exists();
     }
