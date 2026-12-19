@@ -625,9 +625,15 @@ class CetakController extends Controller
 					'wali_kelas'
 				]);
 			},
-			'kokurikuler',
-			'catatan_walas',
-			'kenaikan',
+			'kokurikuler' => function($query){
+				$query->where('semester_id', request()->route('semester_id'));
+			},
+			'catatan_walas' => function($query){
+				$query->where('semester_id', request()->route('semester_id'));
+			},
+			'kenaikan' => function($query){
+				$query->where('semester_id', request()->route('semester_id'));
+			},
 			'all_prakerin',
 			'single_catatan_wali',
 			'anggota_ekskul' => function($query){
