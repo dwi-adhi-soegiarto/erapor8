@@ -257,7 +257,7 @@ class SemesterGraphService
             $this->deleteTargetSemesterRows($targetConn, $semesterIds);
 
             $masterData = $bundleData['master'] ?? [];
-            foreach (array_keys(self::MASTER_TABLES) as $table) {
+            foreach (self::MASTER_TABLES as $table => $pk) {
                 $rows = $masterData[$table] ?? [];
                 if ($rows === []) {
                     continue;
@@ -267,7 +267,18 @@ class SemesterGraphService
                     continue;
                 }
                 foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
-                    $targetConn->table($resolved)->insertOrIgnore($chunk);
+                    $ids = array_values(array_filter(array_column($chunk, $pk), static fn ($v) => $v !== null));
+                    $existing = $ids !== []
+                        ? array_flip(array_map('strval', $targetConn->table($resolved)->whereIn($pk, $ids)->pluck($pk)->all()))
+                        : [];
+                    $toInsert = array_values(array_filter($chunk, static function (array $row) use ($pk, $existing): bool {
+                        $id = $row[$pk] ?? null;
+
+                        return $id === null || !isset($existing[(string) $id]);
+                    }));
+                    if ($toInsert !== []) {
+                        $targetConn->table($resolved)->insert($toInsert);
+                    }
                 }
             }
 
