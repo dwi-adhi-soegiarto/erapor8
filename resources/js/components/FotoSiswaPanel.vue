@@ -1,9 +1,10 @@
 <script setup>
-// Panel Admin di Peserta Didik Aktif: unggah pas foto sekaligus (ZIP, nama berkas = NISN/NIS) dan
-// togel "Tampilkan foto siswa di cover rapor" (setting foto_rapor). Backend: PdController foto_info/foto_setelan/upload_foto.
+// Panel Admin & Wali Kelas di Peserta Didik Aktif: unggah pas foto sekaligus (ZIP, nama berkas = NISN/NIS).
+// Togel "Tampilkan foto siswa di cover rapor" (setting foto_rapor) khusus Admin; Wali Kelas melihat status read-only.
+// Backend: PdController foto_info/foto_setelan/upload_foto.
 const emit = defineEmits(['diperbarui'])
 
-const info = ref({ tampil_di_rapor: false, jumlah_siswa: 0, jumlah_berfoto: 0 })
+const info = ref({ tampil_di_rapor: false, jumlah_siswa: 0, jumlah_berfoto: 0, can_toggle: false, scope: null })
 const zip = ref(null)
 const loading = ref({ info: false, setelan: false, unggah: false })
 const isAlertDialogVisible = ref(false)
@@ -78,16 +79,24 @@ const unggah = async () => {
       <VCardTitle>Foto Siswa</VCardTitle>
       <VCardSubtitle>
         <template v-if="loading.info">Memuat…</template>
+        <template v-else-if="info.scope === 'wali'">{{ info.jumlah_berfoto }} dari {{ info.jumlah_siswa }} siswa di kelas Anda sudah punya foto</template>
         <template v-else>{{ info.jumlah_berfoto }} dari {{ info.jumlah_siswa }} siswa aktif sudah punya foto</template>
       </VCardSubtitle>
     </VCardItem>
     <VCardText>
-      <VSwitch :model-value="info.tampil_di_rapor" :loading="loading.setelan" :disabled="loading.setelan || loading.info"
-        color="success" label="Tampilkan foto siswa di cover rapor (kotak Pas Foto 3 x 4)" hide-details
-        @update:model-value="ubahSetelan" />
-      <div class="text-caption mb-4 ms-1">
-        Aktif = foto siswa dicetak di halaman identitas rapor. Nonaktif / siswa belum punya foto = kotak "Pas Foto 3 x 4"
-        tetap kosong.
+      <template v-if="info.can_toggle">
+        <VSwitch :model-value="info.tampil_di_rapor" :loading="loading.setelan" :disabled="loading.setelan || loading.info"
+          color="success" label="Tampilkan foto siswa di cover rapor (kotak Pas Foto 3 x 4)" hide-details
+          @update:model-value="ubahSetelan" />
+        <div class="text-caption mb-4 ms-1">
+          Aktif = foto siswa dicetak di halaman identitas rapor. Nonaktif / siswa belum punya foto = kotak "Pas Foto 3 x 4"
+          tetap kosong.
+        </div>
+      </template>
+      <div v-else-if="!loading.info && info.scope === 'wali'" class="d-flex align-center gap-2 mb-4">
+        <VChip :color="info.tampil_di_rapor ? 'success' : 'secondary'" size="small" variant="tonal">
+          Foto di cover rapor: {{ info.tampil_di_rapor ? 'Aktif' : 'Belum diaktifkan Admin' }}
+        </VChip>
       </div>
       <VRow>
         <VCol cols="12" md="8">
@@ -101,9 +110,11 @@ const unggah = async () => {
         </VCol>
       </VRow>
       <div class="text-caption mt-3">
-        Nama tiap foto = <b>NISN</b> atau <b>NIS</b> siswa, contoh <code>0081234567.jpg</code> atau <code>123123.jpg</code>.
+        Nama tiap foto bisa berupa <b>NISN</b>, <b>NIS</b>, <b>NIK</b>, atau <b>Nama Lengkap</b> siswa, contoh
+        <code>0081234567.jpg</code> atau <code>Andini Ayu Saputri.jpg</code>.
         Format JPG/PNG, ZIP maksimal 10 MB (bagi per kelas bila lebih besar). Foto otomatis dipotong 3 x 4,
         diganti namanya, dan dipasang ke siswa yang cocok; foto lama siswa itu diganti.
+        <template v-if="info.scope === 'wali'">Hanya foto siswa di kelas Anda yang akan dipasang.</template>
       </div>
     </VCardText>
     <AlertDialog v-model:isDialogVisible="isAlertDialogVisible" :confirm-color="notif.color"

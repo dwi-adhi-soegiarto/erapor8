@@ -259,25 +259,58 @@ class PdController extends Controller
         }
         return null;
     }
-    /** Siswa aktif (anggota rombel reguler) sekolah di semester terpilih. */
-    private function siswaAktif(){
-        return PesertaDidik::whereHas('anggota_rombel', function($query){
+    /** Izin unggah/info foto: 'admin' (satu sekolah) atau 'wali' (hanya rombel binaannya). */
+    private function scopeFoto(): array
+    {
+        $semester = Semester::find(request()->semester_id);
+        $user = request()->user();
+        if (!$semester || !$user || $user->sekolah_id !== request()->sekolah_id) {
+            return [null, response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Hanya Administrator atau Wali Kelas yang boleh mengatur foto siswa.',
+            ], 403)];
+        }
+        if ($user->hasRole('admin', $semester->nama)) {
+            return ['admin', null];
+        }
+        if ($user->hasRole('wali', $semester->nama) && $user->guru_id) {
+            return ['wali', null];
+        }
+        return [null, response()->json([
+            'color' => 'error',
+            'title' => 'Gagal!',
+            'text' => 'Hanya Administrator atau Wali Kelas yang boleh mengatur foto siswa.',
+        ], 403)];
+    }
+    /** Siswa aktif (anggota rombel reguler) sekolah di semester terpilih; dibatasi ke rombel walas bila mode = 'wali'. */
+    private function siswaAktif(string $mode = 'admin'){
+        return PesertaDidik::whereHas('anggota_rombel', function($query) use ($mode){
             $query->where('sekolah_id', request()->sekolah_id);
             $query->where('semester_id', request()->semester_id);
-            $query->whereHas('rombongan_belajar', function($query){
+            $query->whereHas('rombongan_belajar', function($query) use ($mode){
                 $query->where('sekolah_id', request()->sekolah_id);
                 $query->where('semester_id', request()->semester_id);
                 $query->where('jenis_rombel', 1);
+                if ($mode === 'wali') {
+                    $query->where('guru_id', request()->user()->guru_id);
+                }
             });
         });
     }
-    /** Ringkasan untuk panel foto: setelan tampil di rapor + berapa siswa aktif yang sudah punya foto. */
+    /** Ringkasan untuk panel foto: setelan tampil di rapor + berapa siswa aktif (atau siswa rombel walas) yang sudah punya foto. */
     public function foto_info(){
-        $siswa = $this->siswaAktif();
+        [$mode, $tolak] = $this->scopeFoto();
+        if ($tolak) {
+            return $tolak;
+        }
+        $siswa = $this->siswaAktif($mode);
         return response()->json([
             'tampil_di_rapor' => FotoSiswa::tampilDiRapor(request()->sekolah_id),
             'jumlah_siswa' => (clone $siswa)->count(),
             'jumlah_berfoto' => (clone $siswa)->whereNotNull('photo')->where('photo', '<>', '')->count(),
+            'can_toggle' => $mode === 'admin',
+            'scope' => $mode,
         ]);
     }
     public function foto_setelan(){
@@ -295,10 +328,11 @@ class PdController extends Controller
     }
     /**
      * Unggah ZIP pas foto: nama berkas = NISN atau NIS siswa (mis. 0081234567.jpg). Foto diganti namanya &
-     * dipasang ke siswa yang cocok; yang tidak cocok dilaporkan.
+     * dipasang ke siswa yang cocok (seluruh sekolah untuk Admin, hanya rombel binaan untuk Wali Kelas).
      */
     public function upload_foto(){
-        if($tolak = $this->bukanAdmin()){
+        [$mode, $tolak] = $this->scopeFoto();
+        if ($tolak) {
             return $tolak;
         }
         request()->validate(
@@ -311,7 +345,7 @@ class PdController extends Controller
             ]
         );
         try {
-            $siswa = $this->siswaAktif()->get(['peserta_didik_id', 'nama', 'nisn', 'no_induk', 'photo']);
+            $siswa = $this->siswaAktif($mode)->get(['peserta_didik_id', 'nama', 'nisn', 'no_induk', 'nik', 'photo']);
             $hasil = app(FotoSiswa::class)->prosesZip(request()->file('zip_file')->getRealPath(), $siswa);
         } catch (\Throwable $e) {
             Log::warning('Unggah foto ZIP gagal', ['error' => $e->getMessage(), 'sekolah_id' => request()->sekolah_id]);
@@ -321,11 +355,15 @@ class PdController extends Controller
                 'text' => 'Berkas ZIP tidak bisa dibaca. Pastikan berkas benar-benar ZIP (bukan RAR) lalu coba lagi.',
             ]);
         }
-        Log::info('Unggah foto ZIP', ['user' => request()->user()->email, 'tersimpan' => $hasil['tersimpan'], 'tidak_cocok' => count($hasil['tidak_cocok'])]);
+        Log::info('Unggah foto ZIP', ['user' => request()->user()->email, 'scope' => $mode, 'tersimpan' => $hasil['tersimpan'], 'tidak_cocok' => count($hasil['tidak_cocok']), 'ambigu' => count($hasil['ambigu'])]);
         $daftar = fn($isi) => implode(', ', array_slice($isi, 0, 10)).(count($isi) > 10 ? ', dst.' : '');
+        $sasaran = $mode === 'wali' ? 'siswa aktif di kelas Anda' : 'siswa aktif';
         $pesan = $hasil['tersimpan'].' foto berhasil dipasang ke siswa.';
         if($hasil['tidak_cocok']){
-            $pesan .= ' '.count($hasil['tidak_cocok']).' foto tidak cocok dengan NISN/NIS siswa aktif: '.$daftar($hasil['tidak_cocok']).'.';
+            $pesan .= ' '.count($hasil['tidak_cocok']).' foto tidak cocok dengan NISN/NIS/NIK/Nama '.$sasaran.': '.$daftar($hasil['tidak_cocok']).'.';
+        }
+        if($hasil['ambigu']){
+            $pesan .= ' '.count($hasil['ambigu']).' foto dilewati karena nama/nomor kembar (unggah manual lewat ikon mata): '.$daftar($hasil['ambigu']).'.';
         }
         if($hasil['ganda']){
             $pesan .= ' '.count($hasil['ganda']).' foto ganda untuk siswa yang sama dilewati: '.$daftar($hasil['ganda']).'.';

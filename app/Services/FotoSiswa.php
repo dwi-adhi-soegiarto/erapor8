@@ -217,24 +217,31 @@ class FotoSiswa
     }
 
     /**
-     * Proses ZIP berisi foto bernama NISN/NIS.
+     * Proses ZIP berisi foto bernama NISN, NIS, NIK, atau Nama Lengkap siswa.
+     * Prioritas pencocokan: NISN/NIS → NIK → Nama Lengkap (kunci ganda/ambigu dilewati & dilaporkan).
      *
      * @param  \Illuminate\Support\Collection<int, PesertaDidik>  $siswa  siswa aktif yang boleh dicocokkan
-     * @return array{tersimpan:int, tidak_cocok:array<int,string>, bukan_gambar:array<int,string>, ganda:array<int,string>, dilewati:int}
+     * @return array{tersimpan:int, tidak_cocok:array<int,string>, ambigu:array<int,string>, bukan_gambar:array<int,string>, ganda:array<int,string>, dilewati:int}
      */
     public function prosesZip(string $pathZip, $siswa): array
     {
-        $hasil = ['tersimpan' => 0, 'tidak_cocok' => [], 'bukan_gambar' => [], 'ganda' => [], 'dilewati' => 0];
-        $peta = [];
+        $hasil = ['tersimpan' => 0, 'tidak_cocok' => [], 'ambigu' => [], 'bukan_gambar' => [], 'ganda' => [], 'dilewati' => 0];
+        $masukkan = function (array &$peta, string $kunci, PesertaDidik $pd): void {
+            if ($kunci === '') {
+                return;
+            }
+            $lain = isset($peta[$kunci]) && ($peta[$kunci] === false || $peta[$kunci]->peserta_didik_id !== $pd->peserta_didik_id);
+            $peta[$kunci] = $lain ? false : $pd;
+        };
+        $petaKode = [];
+        $petaNik = [];
+        $petaNama = [];
         foreach ($siswa as $pd) {
             foreach ([$pd->nisn, $pd->no_induk] as $kode) {
-                $kode = $this->kode($kode);
-                if ($kode !== '') {
-                    // NIS yang sama dengan NISN siswa lain (jarang) → dua siswa, tak bisa dipastikan (false).
-                    $lain = isset($peta[$kode]) && ($peta[$kode] === false || $peta[$kode]->peserta_didik_id !== $pd->peserta_didik_id);
-                    $peta[$kode] = $lain ? false : $pd;
-                }
+                $masukkan($petaKode, $this->kode($kode), $pd);
             }
+            $masukkan($petaNik, $this->kode($pd->nik), $pd);
+            $masukkan($petaNama, $this->normalisasiNama($pd->nama), $pd);
         }
         $zip = new ZipArchive();
         if ($zip->open($pathZip) !== true) {
@@ -256,12 +263,26 @@ class FotoSiswa
                     }
                     continue;
                 }
-                if ($hasil['tersimpan'] + count($hasil['tidak_cocok']) + count($hasil['bukan_gambar']) >= self::MAKS_BERKAS) {
+                if ($hasil['tersimpan'] + count($hasil['tidak_cocok']) + count($hasil['ambigu']) + count($hasil['bukan_gambar']) >= self::MAKS_BERKAS) {
                     $hasil['dilewati']++;
                     continue;
                 }
-                $kode = $this->kode(pathinfo($dasar, PATHINFO_FILENAME));
-                $pd = $peta[$kode] ?? null;
+                $namaFile = pathinfo($dasar, PATHINFO_FILENAME);
+                $kunciKode = $this->kode($namaFile);
+                $kunciNama = $this->normalisasiNama($namaFile);
+                if (array_key_exists($kunciKode, $petaKode)) {
+                    $pd = $petaKode[$kunciKode];
+                } elseif (array_key_exists($kunciKode, $petaNik)) {
+                    $pd = $petaNik[$kunciKode];
+                } elseif (array_key_exists($kunciNama, $petaNama)) {
+                    $pd = $petaNama[$kunciNama];
+                } else {
+                    $pd = null;
+                }
+                if ($pd === false) {
+                    $hasil['ambigu'][] = $dasar;
+                    continue;
+                }
                 if (!$pd) {
                     $hasil['tidak_cocok'][] = $dasar;
                     continue;
@@ -289,10 +310,16 @@ class FotoSiswa
         return $hasil;
     }
 
-    /** NISN/NIS dari nama berkas: spasi & pemisah dibuang, mis. "0081 234 567" → "0081234567". */
+    /** NISN/NIS/NIK dari nama berkas: spasi & pemisah dibuang, mis. "0081 234 567" → "0081234567". */
     private function kode($teks): string
     {
         return strtoupper(preg_replace('/[\s.\-_\/]+/', '', trim((string) $teks)));
+    }
+
+    /** Nama siswa / nama berkas: huruf kecil, buang spasi & tanda baca umum (mis. "Budi_Santoso" → "budisantoso"). */
+    private function normalisasiNama($teks): string
+    {
+        return strtolower(preg_replace('/[\s.,\-_\/]+/', '', trim((string) $teks)));
     }
 
     /** Potong tengah 3:4 + perkecil + JPEG. Null bila isi bukan gambar yang bisa dibaca GD. */

@@ -11,6 +11,6 @@ definePage({
 const muatUlang = ref(0)
 </script>
 <template>
-  <FotoSiswaPanel v-if="$can('read', 'Administrator')" @diperbarui="muatUlang++" />
+  <FotoSiswaPanel v-if="$can('read', 'Administrator') || $can('read', 'Wali')" @diperbarui="muatUlang++" />
   <PesertaDidik :key="muatUlang" :status="'aktif'" :title-card="'Peserta Didik Aktif'" />
 </template>
