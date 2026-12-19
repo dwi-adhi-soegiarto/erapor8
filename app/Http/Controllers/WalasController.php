@@ -519,9 +519,9 @@ class WalasController extends Controller
         })->orderByRaw('LOWER(nama) ASC')->get() : NULL;
         $data = [
             'rombel' => $rombel,
-            'merdeka' => ($rombel) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
+            'merdeka' => ($rombel?->kurikulum?->nama_kurikulum) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
             'data_siswa' => $data_siswa,
-            'is_new_ppa' => is_new_ppa($rombel->semester_id),
+            'is_new_ppa' => is_new_ppa($rombel?->semester_id ?? request()->semester_id),
         ];
         return $data;
     }
@@ -533,9 +533,9 @@ class WalasController extends Controller
         })->orderByRaw('LOWER(nama) ASC')->get() : NULL;
         $data = [
             'rombel' => $rombel,
-            'merdeka' => ($rombel) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
+            'merdeka' => ($rombel?->kurikulum?->nama_kurikulum) ? merdeka($rombel->kurikulum->nama_kurikulum) : FALSE,
             'data_siswa' => $data_siswa,
-            'is_new_ppa' => is_new_ppa($rombel->semester_id),
+            'is_new_ppa' => is_new_ppa($rombel?->semester_id ?? request()->semester_id),
         ];
         return $data;
     }
@@ -556,18 +556,18 @@ class WalasController extends Controller
         if (!$rombel) {
             return ['color' => 'error', 'title' => 'Gagal!', 'text' => 'Rombongan belajar wali kelas tidak ditemukan.'];
         }
-        $isian = collect(request()->uraian_deskripsi ?? [])->map(fn ($teks) => trim((string) $teks));
+        $isian = collect(is_array(request()->uraian_deskripsi) ? request()->uraian_deskripsi : [])->map(fn ($teks) => trim((string) $teks));
         $sah = AnggotaRombel::where('rombongan_belajar_id', $rombel->rombongan_belajar_id)
             ->whereIn('anggota_rombel_id', $isian->keys()->all())
             ->pluck('anggota_rombel_id')->all();
         $isian = $isian->only($sah);
         $terisi = $isian->filter(fn ($teks) => $teks !== '');
         $kosong = $isian->filter(fn ($teks) => $teks === '')->keys()->all();
-        $dihapus = DB::transaction(function () use ($terisi, $kosong, $jenis) {
+        $dihapus = DB::transaction(function () use ($terisi, $kosong, $jenis, $rombel) {
             foreach ($terisi as $anggota_rombel_id => $teks) {
                 CatatanWali::updateOrCreate(
                     ['anggota_rombel_id' => $anggota_rombel_id, 'type' => $jenis],
-                    ['sekolah_id' => request()->sekolah_id, 'uraian_deskripsi' => $teks, 'last_sync' => now()]
+                    ['sekolah_id' => $rombel->sekolah_id, 'uraian_deskripsi' => $teks, 'last_sync' => now()]
                 );
             }
             return $kosong ? CatatanWali::whereIn('anggota_rombel_id', $kosong)->where('type', $jenis)->delete() : 0;

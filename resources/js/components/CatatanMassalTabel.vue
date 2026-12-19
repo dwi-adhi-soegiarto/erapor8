@@ -144,15 +144,21 @@ const batalkanPerubahan = () => {
 const simpan = async () => {
   loading.value.simpan = true
   try {
+    const perubahan = {}
+    siswa.value.forEach(item => {
+      const id = idSiswa(item)
+      if (berubah(id))
+        perubahan[id] = isian.value[id]
+    })
     const data = await $api('/walas/save', {
       method: 'POST',
-      body: { ...dasar, uraian_deskripsi: isian.value },
+      body: { ...dasar, uraian_deskripsi: perubahan },
     })
     if (data.color === 'success') {
-      siswa.value.forEach(item => {
-        isian.value[idSiswa(item)] = bersih(isian.value[idSiswa(item)])
+      Object.keys(perubahan).forEach(id => {
+        isian.value[id] = bersih(isian.value[id])
+        asli.value[id] = isian.value[id]
       })
-      asli.value = { ...isian.value }
     }
     tampilkan(data)
   } catch (error) {
