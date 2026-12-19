@@ -215,4 +215,68 @@ class SemesterGraphServiceTest extends TestCase
         $this->assertSame('new-client-id', $conn->table('settings')->whereNull('semester_id')->where('key', 'google_client_id')->value('value'));
         $this->assertSame('new-hash', $conn->table('users')->where('user_id', 'u-1')->value('password'));
     }
+
+    public function test_skips_users_with_duplicate_email_even_when_user_id_differs(): void
+    {
+        $capsule = new Capsule();
+        $capsule->addConnection([
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        $conn = $capsule->getConnection();
+        $schema = $conn->getSchemaBuilder();
+        $schema->create('users', function (Blueprint $table) {
+            $table->uuid('user_id')->primary();
+            $table->string('sekolah_id');
+            $table->string('email')->unique();
+            $table->string('name');
+            $table->string('password');
+        });
+
+        $conn->table('users')->insert([
+            'user_id' => 'u-existing',
+            'sekolah_id' => 'sch-1',
+            'email' => 'guru@smk.sch.id',
+            'name' => 'Guru Existing',
+            'password' => 'existing-hash',
+        ]);
+
+        $bundle = [
+            'master' => [
+                'users' => [
+                    [
+                        'user_id' => 'u-backup-dup-email',
+                        'sekolah_id' => 'sch-1',
+                        'email' => 'guru@smk.sch.id',
+                        'name' => 'Guru Backup',
+                        'password' => 'backup-hash',
+                    ],
+                    [
+                        'user_id' => 'u-backup-new',
+                        'sekolah_id' => 'sch-1',
+                        'email' => 'baru@smk.sch.id',
+                        'name' => 'Guru Baru',
+                        'password' => 'new-hash',
+                    ],
+                    [
+                        'user_id' => 'u-backup-new-2',
+                        'sekolah_id' => 'sch-1',
+                        'email' => 'baru@smk.sch.id',
+                        'name' => 'Guru Baru Duplikat',
+                        'password' => 'dup-hash',
+                    ],
+                ],
+            ],
+            'semester' => [],
+        ];
+
+        $service = new SemesterGraphService();
+        $service->applySemesterRestore($conn, ['20252'], $bundle);
+
+        $this->assertSame(2, $conn->table('users')->count());
+        $this->assertSame('existing-hash', $conn->table('users')->where('email', 'guru@smk.sch.id')->value('password'));
+        $this->assertSame('u-backup-new', $conn->table('users')->where('email', 'baru@smk.sch.id')->value('user_id'));
+    }
 }

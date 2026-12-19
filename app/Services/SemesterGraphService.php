@@ -34,6 +34,16 @@ class SemesterGraphService
     ];
 
     /**
+     * Secondary single-column unique constraints to check before inserting master rows.
+     * Avoids ON CONFLICT / insertOrIgnore / upsert so PostgreSQL 9.4 stays supported.
+     *
+     * @var array<string, list<string>>
+     */
+    private const MASTER_UNIQUE_COLUMNS = [
+        'users' => ['email'],
+    ];
+
+    /**
      * Root semester tables (all have direct semester_id column) in parent-first insert order.
      *
      * @var list<string>
@@ -266,16 +276,61 @@ class SemesterGraphService
                 if ($resolved === null) {
                     continue;
                 }
+                $uniqueCols = self::MASTER_UNIQUE_COLUMNS[$table] ?? [];
                 foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
                     $ids = array_values(array_filter(array_column($chunk, $pk), static fn ($v) => $v !== null));
                     $existing = $ids !== []
                         ? array_flip(array_map('strval', $targetConn->table($resolved)->whereIn($pk, $ids)->pluck($pk)->all()))
                         : [];
-                    $toInsert = array_values(array_filter($chunk, static function (array $row) use ($pk, $existing): bool {
-                        $id = $row[$pk] ?? null;
 
-                        return $id === null || !isset($existing[(string) $id]);
-                    }));
+                    $existingUnique = [];
+                    foreach ($uniqueCols as $col) {
+                        $vals = array_values(array_unique(array_filter(array_column($chunk, $col), static fn ($v) => $v !== null && $v !== '')));
+                        $existingUnique[$col] = $vals !== []
+                            ? array_flip(array_map('strval', $targetConn->table($resolved)->whereIn($col, $vals)->pluck($col)->all()))
+                            : [];
+                    }
+
+                    $seenIds = [];
+                    $seenUnique = [];
+                    $toInsert = [];
+                    foreach ($chunk as $row) {
+                        $id = $row[$pk] ?? null;
+                        if ($id !== null) {
+                            $idKey = (string) $id;
+                            if (isset($existing[$idKey]) || isset($seenIds[$idKey])) {
+                                continue;
+                            }
+                        }
+
+                        $skip = false;
+                        foreach ($uniqueCols as $col) {
+                            $val = $row[$col] ?? null;
+                            if ($val === null || $val === '') {
+                                continue;
+                            }
+                            $valKey = (string) $val;
+                            if (isset($existingUnique[$col][$valKey]) || isset($seenUnique[$col][$valKey])) {
+                                $skip = true;
+                                break;
+                            }
+                        }
+                        if ($skip) {
+                            continue;
+                        }
+
+                        if ($id !== null) {
+                            $seenIds[(string) $id] = true;
+                        }
+                        foreach ($uniqueCols as $col) {
+                            $val = $row[$col] ?? null;
+                            if ($val !== null && $val !== '') {
+                                $seenUnique[$col][(string) $val] = true;
+                            }
+                        }
+                        $toInsert[] = $row;
+                    }
+
                     if ($toInsert !== []) {
                         $targetConn->table($resolved)->insert($toInsert);
                     }
