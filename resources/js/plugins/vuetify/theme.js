@@ -115,7 +115,7 @@ export const themes = {
       'skin-bordered-surface': '#2F3349',
     },
     variables: {
-      'code-color': '#d400ff',
+      'code-color': '#f0abfc',
       'overlay-scrim-background': '#171925',
       'tooltip-background': '#F7F4FF',
       'overlay-scrim-opacity': 0.6,
