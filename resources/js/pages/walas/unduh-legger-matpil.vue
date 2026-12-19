@@ -1,4 +1,5 @@
 <script setup>
+import { openSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: 'read',
@@ -54,14 +55,17 @@ const fetchData = async () => {
     loading.value.body = false;
   }
 }
-const unduhLegger = () => {
+const unduhLegger = async () => {
   if (defaultForm.value.rombongan_belajar_id) {
     if (defaultForm.value.merdeka || defaultForm.value.is_ppa) {
-      var url = `/downloads/leger-nilai-kurmer/${defaultForm.value.rombongan_belajar_id}/${defaultForm.value.sekolah_id}/${defaultForm.value.semester_id}`
+      await openSignedUrl('unduh-leger-nilai-kurmer', {
+        rombongan_belajar_id: defaultForm.value.rombongan_belajar_id,
+        sekolah_id: defaultForm.value.sekolah_id,
+        semester_id: defaultForm.value.semester_id,
+      })
     } else {
-      var url = `/downloads/leger-nilai-rapor/${defaultForm.value.rombongan_belajar_id}`
+      window.open(`/downloads/leger-nilai-rapor/${defaultForm.value.rombongan_belajar_id}`, '_blank').focus();
     }
-    window.open(url, '_blank').focus();
   }
 }
 const getNilai = (nilai, anggota_rombel_id) => {

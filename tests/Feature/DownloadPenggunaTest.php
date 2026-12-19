@@ -84,7 +84,16 @@ class DownloadPenggunaTest extends TestCase
             'is_default_password' => null,
         ]);
 
-        $response = $this->get("/downloads/pengguna/ptk/{$sekolah->sekolah_id}/{$semester->semester_id}");
+        $signedUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'unduh-pengguna',
+            now()->addMinutes(5),
+            [
+                'data' => 'ptk',
+                'sekolah_id' => $sekolah->sekolah_id,
+                'semester_id' => $semester->semester_id,
+            ]
+        );
+        $response = $this->get($signedUrl);
         $response->assertStatus(200);
 
         $tempFile = tempnam(sys_get_temp_dir(), 'pengguna_test_') . '.xlsx';

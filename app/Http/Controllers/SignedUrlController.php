@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Semester;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rule;
+use Throwable;
+
+class SignedUrlController extends Controller
+{
+    private const TTL_MINUTES = 5;
+
+    /**
+     * Allowlist of routes permitted for temporary signed URL generation
+     * mapped to the roles allowed to request them.
+     */
+    private const ALLOWED_ROUTES = [
+        'unduh-pengguna' => ['admin'],
+        'unduh-leger-nilai-kurmer' => ['admin', 'waka', 'walas'],
+        'unduh-leger-nilai-bulk-semua' => ['admin', 'waka'],
+        'unduh-leger-nilai-akhir' => ['admin', 'waka', 'walas'],
+        'unduh-leger-nilai-akhir-bulk' => ['admin', 'waka'],
+        'sertifikat' => ['admin', 'waka', 'walas', 'guru'],
+        'rapor-cover' => ['admin', 'waka', 'walas'],
+        'rapor-cover-new' => ['admin', 'waka', 'walas'],
+        'rapor-semester' => ['admin', 'waka', 'walas'],
+        'rapor-nilai-akhir' => ['admin', 'waka', 'walas'],
+        'rapor-p5' => ['admin', 'waka', 'walas'],
+        'rapor_pkl' => ['admin', 'waka', 'walas', 'guru', 'pembimbing'],
+        'rapor-akademik' => ['admin', 'waka', 'walas'],
+        'rapor-pelengkap' => ['admin', 'waka', 'walas'],
+        'bulk-rapor-download' => ['admin', 'waka', 'walas'],
+    ];
+
+    public function create(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', Rule::in(array_keys(self::ALLOWED_ROUTES))],
+            'params' => ['sometimes', 'array'],
+        ]);
+
+        $routeName = $validated['name'];
+        $params = $validated['params'] ?? [];
+        $allowedRoles = self::ALLOWED_ROUTES[$routeName];
+
+        $user = $request->user();
+        if (!$this->userHasAllowedRole($user, $allowedRoles)) {
+            return response()->json([
+                'message' => 'Akses ditolak. Anda tidak memiliki hak akses untuk tautan ini.',
+            ], 403);
+        }
+
+        // Prevent cross-school requests when sekolah_id is provided.
+        if (isset($params['sekolah_id']) && $user->sekolah_id && $params['sekolah_id'] !== $user->sekolah_id) {
+            return response()->json([
+                'message' => 'Akses ditolak. Sekolah tidak sesuai dengan akun Anda.',
+            ], 403);
+        }
+
+        try {
+            $url = URL::temporarySignedRoute(
+                $routeName,
+                now()->addMinutes(self::TTL_MINUTES),
+                $params,
+                false
+            );
+        } catch (Throwable $e) {
+            return response()->json([
+                'message' => 'Parameter tautan tidak valid.',
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'url' => $url,
+            'expires_in' => self::TTL_MINUTES * 60,
+        ]);
+    }
+
+    private function userHasAllowedRole($user, array $allowedRoles): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        $activeSemester = Semester::where('periode_aktif', 1)->first();
+        if ($activeSemester && $user->hasRole($allowedRoles, $activeSemester->nama)) {
+            return true;
+        }
+
+        return $user->roles()
+            ->whereIn('name', $allowedRoles)
+            ->exists();
+    }
+}

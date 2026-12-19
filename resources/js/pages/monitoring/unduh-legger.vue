@@ -1,4 +1,5 @@
 <script setup>
+import { openSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: 'read',
@@ -99,25 +100,37 @@ const changeModeLegger = async (val) => {
   }
 }
 const urut = ref("nama") // filter urutan tabel & Excel: nama | peringkat
-const unduhLegger = () => {
+const unduhLegger = async () => {
   if (form.value.rombongan_belajar_id) {
     if (form.value.mode_legger === 'akhir') {
-      var url = `/downloads/leger-nilai-akhir/${form.value.rombongan_belajar_id}/${form.value.sekolah_id}/${form.value.semester_id}`
+      await openSignedUrl('unduh-leger-nilai-akhir', {
+        rombongan_belajar_id: form.value.rombongan_belajar_id,
+        sekolah_id: form.value.sekolah_id,
+        semester_id: form.value.semester_id,
+      })
     } else if (form.value.merdeka || form.value.is_ppa) {
-      var url = `/downloads/leger-nilai-kurmer/${form.value.rombongan_belajar_id}/${form.value.sekolah_id}/${form.value.semester_id}?urut=${urut.value}`
+      await openSignedUrl('unduh-leger-nilai-kurmer', {
+        rombongan_belajar_id: form.value.rombongan_belajar_id,
+        sekolah_id: form.value.sekolah_id,
+        semester_id: form.value.semester_id,
+        urut: urut.value,
+      })
     } else {
-      var url = `/downloads/leger-nilai-rapor/${form.value.rombongan_belajar_id}`
+      window.open(`/downloads/leger-nilai-rapor/${form.value.rombongan_belajar_id}`, "_blank").focus();
     }
-    window.open(url, "_blank").focus();
   }
 }
-const unduhSemuaLegger = () => {
-  const url = `/downloads/leger-nilai-bulk/${form.value.sekolah_id}/${form.value.semester_id}`
-  window.open(url, '_blank').focus();
+const unduhSemuaLegger = async () => {
+  await openSignedUrl('unduh-leger-nilai-bulk-semua', {
+    sekolah_id: form.value.sekolah_id,
+    semester_id: form.value.semester_id,
+  })
 }
-const unduhSemuaLeggerAkhir = () => {
-  const url = `/downloads/leger-nilai-akhir-bulk/${form.value.sekolah_id}/${form.value.semester_id}`
-  window.open(url, '_blank').focus();
+const unduhSemuaLeggerAkhir = async () => {
+  await openSignedUrl('unduh-leger-nilai-akhir-bulk', {
+    sekolah_id: form.value.sekolah_id,
+    semester_id: form.value.semester_id,
+  })
 }
 const getNilai = (nilai, anggota_rombel_id) => {
   const nilai_akhir = nilai.find(item => item.anggota_rombel_id === anggota_rombel_id)

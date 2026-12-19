@@ -1,4 +1,5 @@
 <script setup>
+import { fetchSignedUrl } from '@/utils/signedUrl'
 // Pengaturan Umum → Pas Foto: ukuran & geser kotak pas foto di
 // - cover  : halaman Identitas Peserta Didik (setting foto_rapor + foto_cover, FotoSiswa::tataCover()):
 //            isi A4 180 mm, kolom TTD 90 mm + "Plh." 12,6 mm, celah 3 mm;
@@ -90,7 +91,11 @@ const pratinjau = async () => {
     cover.value = { ...(transkrip.value ? res.transkrip_foto_atur : res.foto_cover) }
     const url = transkrip.value
       ? `/cetak/transkrip-nilai/${props.contoh.peserta_didik_id}/${$user.sekolah_id}`
-      : `/cetak/rapor-cover/${props.contoh.peserta_didik_id}/${$user.sekolah_id}/${$semester.semester_id}`
+      : await fetchSignedUrl('rapor-cover-new', {
+        peserta_didik_id: props.contoh.peserta_didik_id,
+        sekolah_id: $user.sekolah_id,
+        semester_id: $semester.semester_id,
+      })
     if (jendela) jendela.location.href = url
     else window.open(url, '_blank')
   } catch (error) {

@@ -1,4 +1,5 @@
 <script setup>
+import { fetchSignedUrl } from '@/utils/signedUrl'
 // Isi tabel + unduh ZIP: components/CetakRaporTabel.vue (sama dengan Wali Kelas & Admin "Cetak Rapor Kelas").
 definePage({
   meta: {
@@ -214,7 +215,9 @@ const startQueueJob = async (payload) => {
         bulkStatus.value.status   = statusResp.status
         if (statusResp.status === 'done') {
           clearInterval(pollingInterval)
-          bulkStatus.value.download_url = `/cetak/bulk-rapor/download/${bulkStatus.value.job_id}`
+          bulkStatus.value.download_url = await fetchSignedUrl('bulk-rapor-download', {
+            job_id: bulkStatus.value.job_id,
+          })
           bulkStatus.value.loading = false
         }
         if (statusResp.status === 'error') {

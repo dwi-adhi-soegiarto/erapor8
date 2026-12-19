@@ -1,4 +1,5 @@
 <script setup>
+import { openSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: 'read',
@@ -27,8 +28,13 @@ onMounted(async () => {
     },
   })
 })
-const cetakPkl = (peserta_didik_id, pkl_id) => {
-  window.open(`/cetak/rapor-pkl/${peserta_didik_id}/${pkl_id}/${$user.guru_id}/${$semester.semester_id}`, `_blank`);
+const cetakPkl = async (peserta_didik_id, pkl_id) => {
+  await openSignedUrl('rapor_pkl', {
+    peserta_didik_id,
+    pkl_id,
+    guru_id: $user.guru_id,
+    semester_id: $semester.semester_id,
+  })
 }
 </script>
 <template>

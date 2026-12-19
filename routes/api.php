@@ -17,6 +17,7 @@ use App\Http\Controllers\ProjekController;
 use App\Http\Controllers\WalasController;
 use App\Http\Controllers\PklController;
 use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\SignedUrlController;
 use App\Http\Controllers\TtdGuruController;
 
 Route::group(['prefix' => 'auth'], function () {
@@ -42,6 +43,7 @@ Route::group(['prefix' => 'sinkronisasi'], function () {
     Route::post('/register', [SinkronisasiController::class, 'register']);
 });
 Route::group(['middleware' => 'auth:sanctum'], function () {
+    Route::post('/signed-url', [SignedUrlController::class, 'create']);
     Route::group(['prefix' => 'dashboard'], function () {
         Route::get('/', [DashboardController::class, 'index']);
         Route::post('/', [DashboardController::class, 'index']);
