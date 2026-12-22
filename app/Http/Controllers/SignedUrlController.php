@@ -28,6 +28,7 @@ class SignedUrlController extends Controller
         'audit-anomali-excel' => ['admin', 'waka'],
         'ketidakhadiran-template' => ['admin', 'waka', 'wali'],
         'pusat-ekskul-excel' => ['admin', 'waka'],
+        'system-log-download' => ['admin'],
         'sepuluh-besar-excel' => ['admin', 'waka'],
         'sepuluh-besar-pdf' => ['admin', 'waka'],
         'sertifikat' => ['admin', 'waka', 'wali', 'guru'],

@@ -247,4 +247,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/', [\App\Http\Controllers\PusatEkskulController::class, 'index']);
         Route::post('/simpan', [\App\Http\Controllers\PusatEkskulController::class, 'simpan']);
     });
+    Route::group(['prefix' => 'system-health'], function () {
+        Route::get('/', [\App\Http\Controllers\SystemHealthController::class, 'index']);
+        Route::get('/logs', [\App\Http\Controllers\SystemHealthController::class, 'logs']);
+    });
 });
