@@ -34,4 +34,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Simulasi Eligible',
+    icon: { icon: 'tabler-adjustments-alt' },
+    to: 'simulasi-eligible',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

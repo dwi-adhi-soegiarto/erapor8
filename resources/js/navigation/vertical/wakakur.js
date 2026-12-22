@@ -66,6 +66,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Simulasi Eligible',
+        to: 'monitoring-simulasi-eligible',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]
