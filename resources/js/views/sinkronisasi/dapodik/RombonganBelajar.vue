@@ -153,6 +153,95 @@ const kirimNilai = async (rombongan_belajar_id, nama_kelas) => {
 const confirmDialog = async () => {
   await fetchData()
 }
+
+// ── Kirim Semua Rombel + Progress & ETA ──
+const bulkProgress = ref({
+  show: false,
+  selesai: 0,
+  total: 0,
+  sekarang: '',
+  nilaiSuccess: 0,
+  nilaiFailed: 0,
+  gagalKelas: [],
+  etaText: 'Menghitung...',
+})
+
+const formatEta = detik => {
+  const d = Math.max(0, Math.round(detik))
+  if (d < 60) return `~${d} dtk`
+  const m = Math.floor(d / 60)
+  const s = d % 60
+
+  return s > 0 ? `~${m} mnt ${s} dtk` : `~${m} mnt`
+}
+
+const rombelSiapKirim = computed(() => (items.value || []).filter(i => i.matev))
+
+const handleKirimSemua = async () => {
+  if (!props.isBackwardConfirmed || bulkProgress.value.show) return
+  const target = rombelSiapKirim.value
+  if (!target.length) return
+
+  bulkProgress.value = {
+    show: true,
+    selesai: 0,
+    total: target.length,
+    sekarang: '',
+    nilaiSuccess: 0,
+    nilaiFailed: 0,
+    gagalKelas: [],
+    etaText: 'Menghitung...',
+  }
+
+  let totalMs = 0
+  for (let i = 0; i < target.length; i++) {
+    const item = target[i]
+    bulkProgress.value.sekarang = item.nama
+    const started = performance.now()
+    try {
+      const res = await $api('/sinkronisasi/kirim-nilai', {
+        method: 'POST',
+        body: {
+          rombongan_belajar_id: item.rombongan_belajar_id,
+          nama_kelas: item.nama,
+          npsn: $sekolah.npsn,
+          semester_id: props.semesterId || $semester.semester_id,
+          url_dapodik: props.urlDapodik,
+          token_dapodik: props.tokenDapodik,
+        },
+      })
+      bulkProgress.value.nilaiSuccess += Number(res?.nilai_success || 0)
+      bulkProgress.value.nilaiFailed += Number(res?.nilai_failed || 0)
+      if (res?.color === 'error' || Number(res?.matev_failed || 0) > 0 || Number(res?.nilai_failed || 0) > 0) {
+        bulkProgress.value.gagalKelas.push(item.nama)
+      }
+    } catch (e) {
+      console.error(e)
+      bulkProgress.value.gagalKelas.push(item.nama)
+    } finally {
+      totalMs += performance.now() - started
+      bulkProgress.value.selesai = i + 1
+      const sisa = target.length - bulkProgress.value.selesai
+      if (sisa > 0) {
+        const avgDetik = (totalMs / bulkProgress.value.selesai) / 1000
+        bulkProgress.value.etaText = formatEta(avgDetik * sisa)
+      } else {
+        bulkProgress.value.etaText = 'Selesai'
+      }
+    }
+  }
+
+  const { nilaiSuccess, nilaiFailed, gagalKelas, total: totalRombel } = bulkProgress.value
+  bulkProgress.value.show = false
+
+  notif.value = {
+    color: gagalKelas.length === 0 ? 'success' : (nilaiSuccess > 0 ? 'warning' : 'error'),
+    title: gagalKelas.length === 0 ? 'Berhasil!' : 'Selesai dengan Catatan',
+    text: `${totalRombel} rombel diproses. Nilai terkirim: ${nilaiSuccess}, gagal: ${nilaiFailed}.`
+      + (gagalKelas.length ? ` Rombel bermasalah: ${gagalKelas.join(', ')}.` : ''),
+  }
+  isAlertDialogVisible.value = true
+}
 onMounted(async () => {
   if (props.isTabActive == 'Rombongan Belajar') {
     await fetchData();
@@ -192,6 +281,14 @@ watch(props, async () => {
       </div>
       <VSpacer />
       <div class="d-flex align-center flex-wrap gap-4">
+        <VBtn
+          color="primary"
+          prepend-icon="tabler-database-export"
+          :disabled="!props.isBackwardConfirmed || !rombelSiapKirim.length || bulkProgress.show"
+          @click="handleKirimSemua"
+        >
+          Kirim Semua ({{ rombelSiapKirim.length }})
+        </VBtn>
         <!-- 👉 Search  -->
         <AppTextField v-model="options.searchQuery" placeholder="Cari data" style="inline-size: 15.625rem;" />
       </div>
@@ -249,6 +346,28 @@ watch(props, async () => {
         <VCardText class="pt-3">
           Mohon menunggu...
           <VProgressLinear indeterminate bg-color="rgba(var(--v-theme-surface), 0.1)" :height="8" class="mb-0 mt-4" />
+        </VCardText>
+      </VCard>
+    </VDialog>
+    <VDialog v-model="bulkProgress.show" width="420" persistent>
+      <VCard>
+        <VCardTitle class="pt-4">Mengirim Nilai ke Dapodik</VCardTitle>
+        <VCardText>
+          <div class="d-flex justify-space-between text-body-2 mb-1">
+            <span>Kelas: <strong>{{ bulkProgress.sekarang || '-' }}</strong></span>
+            <span>{{ bulkProgress.selesai }} / {{ bulkProgress.total }}</span>
+          </div>
+          <VProgressLinear
+            :model-value="bulkProgress.total ? (bulkProgress.selesai / bulkProgress.total) * 100 : 0"
+            color="primary"
+            height="10"
+            rounded
+            class="mb-3"
+          />
+          <div class="d-flex justify-space-between text-caption text-medium-emphasis">
+            <span>ETA: <strong>{{ bulkProgress.etaText }}</strong></span>
+            <span>Terkirim: {{ bulkProgress.nilaiSuccess }} &bull; Gagal: {{ bulkProgress.nilaiFailed }}</span>
+          </div>
         </VCardText>
       </VCard>
     </VDialog>

@@ -520,6 +520,89 @@ class SinkronisasiController extends Controller
             );
         }
     }
+    private function kirimNilaiPoolAdaptif(array $params, string $endpoint, string $token, string $namaMapel, int $initialBatchSize, array &$errors): array
+    {
+        $success = 0;
+        $failed = 0;
+        $batchSize = max(1, min(15, $initialBatchSize));
+        $offset = 0;
+        $total = count($params);
+        $retryQueue = [];
+
+        while ($offset < $total) {
+            $chunk = array_slice($params, $offset, $batchSize);
+            $offset += count($chunk);
+            $adaThrottleAtauTimeout = false;
+
+            $responses = Http::pool(function ($pool) use ($chunk, $endpoint, $token) {
+                $requests = [];
+                foreach ($chunk as $idx => $param) {
+                    $requests[$idx] = $pool->as((string) $idx)
+                        ->withToken($token)
+                        ->timeout(20)
+                        ->post($endpoint, $param);
+                }
+
+                return $requests;
+            });
+
+            foreach ($chunk as $idx => $param) {
+                $res = $responses[(string) $idx] ?? $responses[$idx] ?? null;
+                if ($res instanceof \Throwable || $res === null) {
+                    $adaThrottleAtauTimeout = true;
+                    $retryQueue[] = ['param' => $param, 'reason' => $res ? $res->getMessage() : 'Tidak ada respons'];
+                    continue;
+                }
+
+                $status = $res->status();
+                if ($status === 429 || $status >= 500) {
+                    $adaThrottleAtauTimeout = true;
+                    $retryQueue[] = ['param' => $param, 'reason' => 'HTTP '.$status];
+                    continue;
+                }
+
+                $body = $res->object();
+                if ($res->successful() && $body && ($body->success ?? false)) {
+                    $success++;
+                } else {
+                    $failed++;
+                    $msg = $body->message ?? ('HTTP '.$status);
+                    if (count($errors) < 10) {
+                        $errors[] = 'Nilai '.$namaMapel.': '.$msg;
+                    }
+                }
+            }
+
+            if ($adaThrottleAtauTimeout && $batchSize > 1) {
+                $batchSize = max(1, (int) floor($batchSize / 2));
+            }
+        }
+
+        // Retry 1x secara sekuensial untuk item yang terkena timeout/429/5xx
+        foreach ($retryQueue as $item) {
+            try {
+                $res = Http::withToken($token)->timeout(20)->post($endpoint, $item['param']);
+                $body = $res->object();
+                if ($res->successful() && $body && ($body->success ?? false)) {
+                    $success++;
+                } else {
+                    $failed++;
+                    $msg = $body->message ?? ('HTTP '.$res->status());
+                    if (count($errors) < 10) {
+                        $errors[] = 'Nilai '.$namaMapel.': '.$msg;
+                    }
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+                if (count($errors) < 10) {
+                    $errors[] = 'Nilai '.$namaMapel.': '.$e->getMessage();
+                }
+            }
+        }
+
+        return ['success' => $success, 'failed' => $failed];
+    }
+
     public function kirim_nilai(){
         if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
             return $invalid;
@@ -639,28 +722,17 @@ class SinkronisasiController extends Controller
                         ];
                     }
 
-                    foreach($params as $param){
-                        try {
-                            $kirim_nilai = Http::withToken($tokenDapodik)
-                                ->timeout(20)
-                                ->post($urlDapodik.'/WebService/postNilai?npsn='.$npsn.'&semester_id='.$semesterId.'&table=rapor', $param);
-                            $nilai_dapo = $kirim_nilai->object();
-                            if ($kirim_nilai->successful() && $nilai_dapo && ($nilai_dapo->success ?? false)) {
-                                $nilaiSuccess++;
-                            } else {
-                                $nilaiFailed++;
-                                $msg = $nilai_dapo->message ?? ('HTTP '.$kirim_nilai->status());
-                                if (count($errors) < 10) {
-                                    $errors[] = 'Nilai '.$matev->nm_mata_evaluasi.': '.$msg;
-                                }
-                            }
-                        } catch (\Throwable $ne) {
-                            $nilaiFailed++;
-                            if (count($errors) < 10) {
-                                $errors[] = 'Nilai '.$matev->nm_mata_evaluasi.': '.$ne->getMessage();
-                            }
-                        }
-                    }
+                    $batchSize = max(1, min(15, (int) (request()->input('batch_size') ?? request()->input('concurrency') ?? 8)));
+                    $hasilPool = $this->kirimNilaiPoolAdaptif(
+                        $params,
+                        $urlDapodik.'/WebService/postNilai?npsn='.$npsn.'&semester_id='.$semesterId.'&table=rapor',
+                        $tokenDapodik,
+                        $matev->nm_mata_evaluasi,
+                        $batchSize,
+                        $errors
+                    );
+                    $nilaiSuccess += $hasilPool['success'];
+                    $nilaiFailed += $hasilPool['failed'];
                 } catch (\Throwable $me) {
                     $matevFailed++;
                     if (count($errors) < 10) {

@@ -201,4 +201,83 @@ class BackwardKirimNilaiTest extends TestCase
         $status = DB::table('dapodik.matev_rapor')->where('id_evaluasi', 'eval-1')->value('status');
         $this->assertSame(0, (int) $status);
     }
+
+    public function test_kirim_nilai_sends_multiple_scores_via_adaptive_pool(): void
+    {
+        $user = $this->setupInMemorySchema();
+        $this->actingAs($user, 'sanctum');
+
+        for ($i = 2; $i <= 12; $i++) {
+            DB::table('nilai_akhir')->insert([
+                'nilai_akhir_id' => "nilai-{$i}",
+                'pembelajaran_id' => 'pemb-20252',
+                'anggota_rombel_id' => "ang-{$i}",
+                'kompetensi_id' => 4,
+                'nilai' => 80 + ($i % 15),
+            ]);
+        }
+
+        Http::fake([
+            'http://localhost:5774/WebService/getRombonganBelajar*' => Http::response([
+                'results' => 1,
+                'rows' => [['rombongan_belajar_id' => 'rombel-20252', 'nama' => 'XII RPL 1']],
+            ], 200),
+            'http://localhost:5774/WebService/postMatevRapor*' => Http::response(['success' => true], 200),
+            'http://localhost:5774/WebService/postNilai*' => Http::response(['success' => true], 200),
+        ]);
+
+        $response = $this->postJson('/api/sinkronisasi/kirim-nilai', [
+            'rombongan_belajar_id' => 'rombel-20252',
+            'nama_kelas' => 'XII RPL 1',
+            'npsn' => '20500001',
+            'semester_id' => '20252',
+            'url_dapodik' => 'http://localhost:5774',
+            'token_dapodik' => 'tok-1',
+            'batch_size' => 5,
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('color', 'success')
+            ->assertJsonPath('matev_success', 1)
+            ->assertJsonPath('nilai_success', 12)
+            ->assertJsonPath('nilai_failed', 0);
+    }
+
+    public function test_kirim_nilai_retries_transient_5xx_and_counts_failures_honestly(): void
+    {
+        $user = $this->setupInMemorySchema();
+        $this->actingAs($user, 'sanctum');
+
+        $attempts = 0;
+        Http::fake([
+            'http://localhost:5774/WebService/getRombonganBelajar*' => Http::response([
+                'results' => 1,
+                'rows' => [['rombongan_belajar_id' => 'rombel-20252', 'nama' => 'XII RPL 1']],
+            ], 200),
+            'http://localhost:5774/WebService/postMatevRapor*' => Http::response(['success' => true], 200),
+            'http://localhost:5774/WebService/postNilai*' => function () use (&$attempts) {
+                $attempts++;
+                if ($attempts === 1) {
+                    return Http::response(['message' => 'Server sibuk'], 503);
+                }
+
+                return Http::response(['success' => true], 200);
+            },
+        ]);
+
+        $response = $this->postJson('/api/sinkronisasi/kirim-nilai', [
+            'rombongan_belajar_id' => 'rombel-20252',
+            'nama_kelas' => 'XII RPL 1',
+            'npsn' => '20500001',
+            'semester_id' => '20252',
+            'url_dapodik' => 'http://localhost:5774',
+            'token_dapodik' => 'tok-1',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('color', 'success')
+            ->assertJsonPath('nilai_success', 1)
+            ->assertJsonPath('nilai_failed', 0);
+        $this->assertSame(2, $attempts);
+    }
 }
