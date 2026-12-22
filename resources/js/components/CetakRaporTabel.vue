@@ -2,6 +2,7 @@
 // Tabel Cetak Rapor satu kelas + tombol "Unduh semua (ZIP)".
 // Dipakai halaman Wali Kelas (walas/cetak-rapor) dan Admin (cetak-rapor-kelas) supaya isinya selalu sama.
 import { buatZipPdf } from '@/utils/zipPdf'
+import { fetchSignedUrl, openSignedUrl } from '@/utils/signedUrl'
 
 const props = defineProps({
   siswa: { type: Array, default: () => [] },
@@ -14,18 +15,76 @@ const props = defineProps({
 const dokumen = computed(() => {
   const f = props.form
   const akademik = f.is_new_ppa
-    ? item => `/cetak/rapor-akademik/${item.peserta_didik_id}/${f.sekolah_id}/${f.semester_id}`
+    ? item => ({
+        name: 'rapor-akademik',
+        params: { peserta_didik_id: item.peserta_didik_id, sekolah_id: f.sekolah_id, semester_id: f.semester_id },
+      })
     : (f.merdeka || f.is_ppa)
-      ? item => `/cetak/rapor-nilai-akhir/${item.anggota_rombel.anggota_rombel_id}/${f.sekolah_id}/${f.semester_id}`
-      : item => `/cetak/rapor-semester/${item.peserta_didik_id}/${f.sekolah_id}/${f.semester_id}`
+      ? item => ({
+          name: 'rapor-nilai-akhir',
+          params: { anggota_rombel_id: item.anggota_rombel.anggota_rombel_id, sekolah_id: f.sekolah_id, semester_id: f.semester_id },
+        })
+      : item => ({
+          name: 'rapor-semester',
+          params: { anggota_rombel_id: item.peserta_didik_id, sekolah_id: f.sekolah_id, semester_id: f.semester_id },
+        })
+
   return [
-    { kunci: 'depan', label: 'Halaman Depan', warna: 'success', url: item => `/cetak/rapor-cover/${item.peserta_didik_id}/${f.sekolah_id}/${f.semester_id}` },
-    { kunci: 'akademik', label: 'Rapor Akademik', warna: 'warning', url: akademik },
-    f.rapor_pts && { kunci: 'pts', label: 'Rapor Tengah Semester', warna: 'primary', url: item => `/cetak/rapor-tengah-semester/${item.peserta_didik_id}/${f.semester_id}` },
-    f.merdeka && !f.is_new_ppa && { kunci: 'p5', label: 'Rapor P5', warna: 'info', url: item => `/cetak/rapor-p5/${item.anggota_rombel.anggota_rombel_id}/${f.semester_id}` },
-    { kunci: 'pendukung', label: 'Dokumen Pendukung', warna: 'error', url: item => `/cetak/rapor-pelengkap/${item.peserta_didik_id}/${f.sekolah_id}/${f.semester_id}` },
+    {
+      kunci: 'depan',
+      label: 'Halaman Depan',
+      warna: 'success',
+      signed: item => ({
+        name: 'rapor-cover-new',
+        params: { peserta_didik_id: item.peserta_didik_id, sekolah_id: f.sekolah_id, semester_id: f.semester_id },
+      }),
+    },
+    { kunci: 'akademik', label: 'Rapor Akademik', warna: 'warning', signed: akademik },
+    f.rapor_pts && {
+      kunci: 'pts',
+      label: 'Rapor Tengah Semester',
+      warna: 'primary',
+      url: item => `/cetak/rapor-tengah-semester/${item.peserta_didik_id}/${f.semester_id}`,
+    },
+    f.merdeka && !f.is_new_ppa && {
+      kunci: 'p5',
+      label: 'Rapor P5',
+      warna: 'info',
+      signed: item => ({
+        name: 'rapor-p5',
+        params: { anggota_rombel_id: item.anggota_rombel.anggota_rombel_id, semester_id: f.semester_id },
+      }),
+    },
+    {
+      kunci: 'pendukung',
+      label: 'Dokumen Pendukung',
+      warna: 'error',
+      signed: item => ({
+        name: 'rapor-pelengkap',
+        params: { peserta_didik_id: item.peserta_didik_id, sekolah_id: f.sekolah_id, semester_id: f.semester_id },
+      }),
+    },
   ].filter(Boolean)
 })
+
+const errorCetak = ref({ show: false, text: '' })
+
+const bukaDokumen = async (doc, item) => {
+  try {
+    if (doc.signed) {
+      const target = doc.signed(item)
+      await openSignedUrl(target.name, target.params, '_blank')
+    } else if (doc.url) {
+      window.open(doc.url(item), '_blank')
+    }
+  } catch (e) {
+    console.error(e)
+    errorCetak.value = {
+      show: true,
+      text: e?.data?.message || e?.message || `Gagal membuka tautan ${doc.label}.`,
+    }
+  }
+}
 
 // ── Unduh semua siswa jadi satu ZIP (PDF tetap satu berkas per siswa) ──
 // PDF diambil satu per satu dari alamat cetak yang sama dengan tombol per siswa, lalu dirakit di browser:
@@ -48,7 +107,10 @@ const unduhZip = async doc => {
       const item = siswa[i]
       zip.value.sekarang = item.nama
       try {
-        const res = await fetch(doc.url(item), { credentials: 'same-origin' })
+        const targetUrl = doc.signed
+          ? await fetchSignedUrl(doc.signed(item).name, doc.signed(item).params)
+          : doc.url(item)
+        const res = await fetch(targetUrl, { credentials: 'same-origin' })
         const jenis = res.headers.get('content-type') || ''
         if (!res.ok || !jenis.includes('pdf')) throw new Error(`HTTP ${res.status}`)
         berkas[i] = {
@@ -116,13 +178,16 @@ const unduhZip = async doc => {
             <ProfileSiswa :item="item" />
           </td>
           <td class="text-center" v-for="doc in dokumen" :key="doc.kunci">
-            <VBtn size="x-large" icon="tabler-file-type-pdf" :color="doc.warna" variant="text" :href="doc.url(item)"
-              target="_blank" />
+            <VBtn size="x-large" icon="tabler-file-type-pdf" :color="doc.warna" variant="text"
+              @click="bukaDokumen(doc, item)" />
           </td>
         </tr>
       </tbody>
     </VTable>
-  </template>
+    <VSnackbar v-model="errorCetak.show" color="error" location="top end">
+    {{ errorCetak.text }}
+  </VSnackbar>
+</template>
   <VDialog v-model="hasilZip.tampil" max-width="480">
     <VCard>
       <VCardTitle class="pt-4">Unduh ZIP</VCardTitle>
@@ -141,4 +206,7 @@ const unduhZip = async doc => {
       </VCardActions>
     </VCard>
   </VDialog>
+  <VSnackbar v-model="errorCetak.show" color="error" location="top end">
+    {{ errorCetak.text }}
+  </VSnackbar>
 </template>

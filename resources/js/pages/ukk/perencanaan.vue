@@ -330,13 +330,15 @@ const changePaket = async (val) => {
     })
   }
 }
+import { openSignedUrl } from '@/utils/signedUrl'
+
 const kesimpulanUkk = (item) => getKesimpulanUkk(item.nilai_ukk?.nilai, $semester.semester_id)
-const generateLink = (item) => {
-  var link_cetak = null
-  if (item.nilai_ukk.nilai) {
-    link_cetak = `/cetak/sertifikat/${item.nilai_ukk.anggota_rombel_id}/${item.nilai_ukk.rencana_ukk_id}`
-  }
-  return link_cetak
+const cetakSertifikat = async (item) => {
+  if (!item.nilai_ukk?.nilai) return
+  await openSignedUrl('sertifikat', {
+    anggota_rombel_id: item.nilai_ukk.anggota_rombel_id,
+    rencana_ukk_id: item.nilai_ukk.rencana_ukk_id,
+  }, '_blank')
 }
 </script>
 
@@ -556,8 +558,8 @@ const generateLink = (item) => {
                   <td class="text-center">{{ siswa.nilai_ukk?.nilai }}</td>
                   <td>{{ kesimpulanUkk(siswa) }}</td>
                   <td class="text-center">
-                    <VBtn prepend-icon="tabler-printer" color="success" size="small" :href="generateLink(siswa)"
-                      target="_blank" v-if="generateLink(siswa)">Cetak</VBtn>
+                    <VBtn prepend-icon="tabler-printer" color="success" size="small"
+                      @click="cetakSertifikat(siswa)" v-if="siswa.nilai_ukk?.nilai">Cetak</VBtn>
                   </td>
                 </template>
               </tr>

@@ -372,6 +372,8 @@
     "bentukPenilaian": true,
     "dataCapaian": true,
     "buatZipPdf": true,
-    "getKesimpulanUkk": true
+    "getKesimpulanUkk": true,
+    "fetchSignedUrl": true,
+    "openSignedUrl": true
   }
 }

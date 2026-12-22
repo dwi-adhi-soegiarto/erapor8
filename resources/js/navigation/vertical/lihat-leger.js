@@ -20,4 +20,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Kesiapan Rapor',
+    icon: { icon: 'tabler-checklist' },
+    to: 'kesiapan-rapor',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

@@ -129,4 +129,75 @@ class SignedDownloadUrlTest extends TestCase
         $follow = $this->get($url);
         $this->assertNotSame(403, $follow->getStatusCode(), 'Relative signed URL returned 403 Invalid signature');
     }
+
+    public function test_no_frontend_file_links_directly_to_signed_cetak_or_download_routes(): void
+    {
+        $signedPrefixes = [
+            '/cetak/sertifikat/',
+            '/cetak/rapor-cover/',
+            '/cetak/rapor-semester/',
+            '/cetak/rapor-nilai-akhir/',
+            '/cetak/rapor-p5/',
+            '/cetak/rapor-pkl/',
+            '/cetak/rapor-akademik/',
+            '/cetak/rapor-pelengkap/',
+            '/cetak/sepuluh-besar/',
+            '/downloads/leger-nilai-kurmer/',
+            '/downloads/leger-nilai-bulk/',
+            '/downloads/leger-nilai-akhir/',
+            '/downloads/leger-nilai-akhir-bulk/',
+            '/downloads/rekap-eligible/',
+            '/downloads/sepuluh-besar/',
+            '/downloads/pengguna/',
+        ];
+
+        $violations = [];
+        $dir = new \RecursiveDirectoryIterator(resource_path('js'), \FilesystemIterator::SKIP_DOTS);
+        foreach (new \RecursiveIteratorIterator($dir) as $file) {
+            if (! in_array($file->getExtension(), ['vue', 'js'], true)) {
+                continue;
+            }
+            $content = file_get_contents($file->getPathname());
+            foreach ($signedPrefixes as $prefix) {
+                if (str_contains($content, $prefix)) {
+                    $violations[] = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $file->getPathname()) . " => {$prefix}";
+                }
+            }
+        }
+
+        $this->assertSame([], $violations, "Found raw unsigned links to signed routes:\n" . implode("\n", $violations));
+    }
+
+    public function test_signed_url_endpoint_allows_wali_role_for_rapor_akademik(): void
+    {
+        $wali = User::whereHas('roles', function ($q) {
+            $q->where('name', 'wali');
+        })->whereDoesntHave('roles', function ($q) {
+            $q->whereIn('name', ['admin', 'waka']);
+        })->first();
+
+        if (!$wali) {
+            $this->markTestSkipped('No wali-only user available in database.');
+        }
+
+        $dummy = '00000000-0000-0000-0000-000000000000';
+        $response = $this->actingAs($wali, 'sanctum')
+            ->postJson('/api/signed-url', [
+                'name' => 'rapor-akademik',
+                'params' => [
+                    'peserta_didik_id' => $dummy,
+                    'sekolah_id' => $wali->sekolah_id,
+                    'semester_id' => '20261',
+                ],
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonStructure(['url', 'expires_in']);
+    }
+
+    public function test_signed_url_controller_uses_real_wali_role_name_not_walas(): void
+    {
+        $content = file_get_contents(app_path('Http/Controllers/SignedUrlController.php'));
+        $this->assertStringNotContainsString("'walas'", $content, "SignedUrlController must use 'wali' (real roles.name), not 'walas'.");
+    }
 }

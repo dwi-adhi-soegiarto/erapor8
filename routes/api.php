@@ -229,4 +229,9 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/', [\App\Http\Controllers\SepuluhBesarController::class, 'index']);
         Route::get('/data', [\App\Http\Controllers\SepuluhBesarController::class, 'data']);
     });
+    Route::group(['prefix' => 'kesiapan-rapor'], function () {
+        Route::get('/', [\App\Http\Controllers\KesiapanRaporController::class, 'index']);
+        Route::get('/detail', [\App\Http\Controllers\KesiapanRaporController::class, 'detail']);
+        Route::get('/walas', [\App\Http\Controllers\KesiapanRaporController::class, 'walas']);
+    });
 });

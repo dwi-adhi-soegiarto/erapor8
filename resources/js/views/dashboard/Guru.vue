@@ -1,9 +1,13 @@
 <script setup>
 import CardPembelajaran from './CardPembelajaran.vue';
+import CardKesiapanWalas from './CardKesiapanWalas.vue';
 </script>
 <template>
   <div>
     <VRow>
+      <VCol cols="12" v-if="$can('read', 'Wali')">
+        <CardKesiapanWalas />
+      </VCol>
       <VCol cols="12">
         <CardPembelajaran :card-title="`Mata Pelajaran yang diampu di Tahun Pelajaran ${$semester.nama}`"
           card-url="/dashboard"></CardPembelajaran>

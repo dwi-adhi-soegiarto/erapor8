@@ -52,6 +52,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Kesiapan Rapor',
+        to: 'monitoring-kesiapan-rapor',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]
