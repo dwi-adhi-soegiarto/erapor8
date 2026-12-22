@@ -238,4 +238,9 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/', [\App\Http\Controllers\AuditAnomaliController::class, 'index']);
         Route::post('/fix', [\App\Http\Controllers\AuditAnomaliController::class, 'fix']);
     });
+    Route::group(['prefix' => 'ketidakhadiran'], function () {
+        Route::get('/rombel', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'rombel']);
+        Route::get('/list', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'list']);
+        Route::post('/import', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'import']);
+    });
 });

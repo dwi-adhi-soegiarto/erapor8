@@ -26,6 +26,7 @@ class SignedUrlController extends Controller
         'rekap-eligible-excel' => ['admin', 'waka'],
         'rekap-pdss-excel' => ['admin', 'waka'],
         'audit-anomali-excel' => ['admin', 'waka'],
+        'ketidakhadiran-template' => ['admin', 'waka', 'wali'],
         'sepuluh-besar-excel' => ['admin', 'waka'],
         'sepuluh-besar-pdf' => ['admin', 'waka'],
         'sertifikat' => ['admin', 'waka', 'wali', 'guru'],
@@ -63,6 +64,19 @@ class SignedUrlController extends Controller
             return response()->json([
                 'message' => 'Akses ditolak. Sekolah tidak sesuai dengan akun Anda.',
             ], 403);
+        }
+
+        // Prevent a Wali Kelas from generating a ketidakhadiran template URL for another teacher's rombel.
+        if ($routeName === 'ketidakhadiran-template' && !$this->userHasAllowedRole($user, ['admin', 'waka'])) {
+            $rombelId = $params['rombongan_belajar_id'] ?? null;
+            $ownsRombel = $rombelId && $user->guru_id && \App\Models\RombonganBelajar::where('rombongan_belajar_id', $rombelId)
+                ->where('guru_id', $user->guru_id)
+                ->exists();
+            if (!$ownsRombel) {
+                return response()->json([
+                    'message' => 'Akses ditolak. Anda bukan wali kelas rombel tersebut.',
+                ], 403);
+            }
         }
 
         try {
