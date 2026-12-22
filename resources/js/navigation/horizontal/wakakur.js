@@ -73,6 +73,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Ketidakhadiran (Excel)',
+        to: 'monitoring-ketidakhadiran',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]

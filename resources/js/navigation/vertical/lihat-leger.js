@@ -41,4 +41,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Ketidakhadiran (Excel)',
+    icon: { icon: 'tabler-file-spreadsheet' },
+    to: 'ketidakhadiran',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

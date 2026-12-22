@@ -1,4 +1,7 @@
 <script setup>
+import KetidakhadiranImportDialog from '@/components/KetidakhadiranImportDialog.vue'
+import { openSignedUrl } from '@/utils/signedUrl'
+
 definePage({
   meta: {
     action: 'read',
@@ -31,7 +34,33 @@ const arrayData = ref({
 })
 const confirmed = ref(false)
 const isConfirmDialogVisible = ref(false)
+const isImportDialogVisible = ref(false)
+const exportingTemplate = ref(false)
 const isNotifVisible = ref(false)
+const rombonganBelajarId = computed(() => arrayData.value.siswa[0]?.anggota_rombel?.rombongan_belajar_id || '')
+
+const onExportTemplate = async () => {
+  if (!rombonganBelajarId.value) return
+  exportingTemplate.value = true
+  try {
+    await openSignedUrl('ketidakhadiran-template', {
+      rombongan_belajar_id: rombonganBelajarId.value,
+      semester_id: defaultForm.value.semester_id,
+    }, '_blank')
+  } finally {
+    exportingTemplate.value = false
+  }
+}
+
+const onImported = async (res) => {
+  notif.value = {
+    color: 'success',
+    title: 'Berhasil!',
+    text: res?.message || 'Data ketidakhadiran berhasil diimpor.',
+  }
+  isNotifVisible.value = true
+  await fetchData()
+}
 const notif = ref({
   color: null,
   title: null,
@@ -91,6 +120,29 @@ const onSubmit = async () => {
   <VCard>
     <VCardItem class="pb-4">
       <VCardTitle>Ketidakhadiran</VCardTitle>
+      <template #append>
+        <div class="d-flex flex-wrap gap-2">
+          <VBtn
+            variant="tonal"
+            color="success"
+            prepend-icon="tabler-file-download"
+            :disabled="!rombonganBelajarId"
+            :loading="exportingTemplate"
+            @click="onExportTemplate"
+          >
+            Unduh Template Excel
+          </VBtn>
+          <VBtn
+            variant="tonal"
+            color="primary"
+            prepend-icon="tabler-file-upload"
+            :disabled="!rombonganBelajarId"
+            @click="isImportDialogVisible = true"
+          >
+            Import Excel
+          </VBtn>
+        </div>
+      </template>
     </VCardItem>
     <template v-if="loading.body">
       <VDivider />
@@ -133,6 +185,13 @@ const onSubmit = async () => {
         </VCardText>
       </VForm>
     </template>
+    <KetidakhadiranImportDialog
+      v-model:is-dialog-visible="isImportDialogVisible"
+      :rombongan-belajar-id="rombonganBelajarId"
+      :sekolah-id="defaultForm.sekolah_id"
+      :semester-id="defaultForm.semester_id"
+      @imported="onImported"
+    />
     <ConfirmDialog v-model:isDialogVisible="isConfirmDialogVisible" v-model:isNotifVisible="isNotifVisible"
       confirmation-question="Apakah Anda yakin?" confirmation-text="Tindakan ini tidak dapat dikembalikan!"
       :confirm-color="notif.color" :confirm-title="notif.title" :confirm-msg="notif.text" />
