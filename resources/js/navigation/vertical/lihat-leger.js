@@ -48,4 +48,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Pusat Nilai Ekskul',
+    icon: { icon: 'tabler-run' },
+    to: 'pusat-ekskul',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

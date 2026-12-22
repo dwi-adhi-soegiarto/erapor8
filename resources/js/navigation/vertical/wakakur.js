@@ -80,6 +80,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Pusat Nilai Ekskul',
+        to: 'monitoring-pusat-ekskul',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]
