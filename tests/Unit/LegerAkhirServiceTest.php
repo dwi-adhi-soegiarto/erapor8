@@ -458,4 +458,40 @@ class LegerAkhirServiceTest extends TestCase
         $sameSemCollected = $service->collectMapelAndScores($sameSemesterEntries);
         $this->assertCount(2, $sameSemCollected['mapel_list']);
     }
+
+    public function test_collect_mapel_uses_latest_semester_kelompok_and_no_urut(): void
+    {
+        $service = new LegerAkhirService();
+
+        $entries = [
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20231',
+                'mata_pelajaran_id' => '300311900',
+                'nama_mata_pelajaran' => 'Bahasa Jawa',
+                'kelompok_id' => 16,
+                'no_urut' => 7,
+                'jenis_rombel' => 1,
+                'kompetensi_id' => 4,
+                'nilai' => 80,
+            ],
+            [
+                'peserta_didik_id' => 'pd-1',
+                'semester_id' => '20261',
+                'mata_pelajaran_id' => '300311900',
+                'nama_mata_pelajaran' => 'Bahasa Jawa',
+                'kelompok_id' => 99,
+                'no_urut' => 1,
+                'jenis_rombel' => 1,
+                'kompetensi_id' => 4,
+                'nilai' => 85,
+            ],
+        ];
+
+        $result = $service->collectMapelAndScores($entries);
+
+        $this->assertCount(1, $result['mapel_list']);
+        $this->assertSame(99, $result['mapel_list'][0]['kelompok_id']);
+        $this->assertSame(1, $result['mapel_list'][0]['no_urut']);
+    }
 }

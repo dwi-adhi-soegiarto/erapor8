@@ -124,5 +124,9 @@ class SignedDownloadUrlTest extends TestCase
         $url = $response->json('url');
         $this->assertStringContainsString('signature=', $url);
         $this->assertStringContainsString('expires=', $url);
+
+        // Round-trip: following the returned relative signed URL must pass signature middleware.
+        $follow = $this->get($url);
+        $this->assertNotSame(403, $follow->getStatusCode(), 'Relative signed URL returned 403 Invalid signature');
     }
 }

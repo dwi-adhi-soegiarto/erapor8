@@ -6,4 +6,18 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Siswa Eligible SNBP',
+    icon: { icon: 'tabler-award' },
+    to: 'rekap-eligible',
+    action: 'read',
+    subject: 'Administrator',
+  },
+  {
+    title: 'Rekap Top Ten (10 Besar)',
+    icon: { icon: 'tabler-trophy' },
+    to: 'sepuluh-besar',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

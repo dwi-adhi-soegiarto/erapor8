@@ -217,4 +217,16 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('/summary', [\App\Http\Controllers\LegerViewController::class, 'summary']);
         Route::post('/mapel-summary', [\App\Http\Controllers\LegerViewController::class, 'mapelSummary']);
     });
+    Route::group(['prefix' => 'rekap-eligible'], function () {
+        Route::get('/', [\App\Http\Controllers\RekapEligibleController::class, 'index']);
+        Route::get('/opsi', [\App\Http\Controllers\RekapEligibleController::class, 'opsi']);
+        Route::get('/data', [\App\Http\Controllers\RekapEligibleController::class, 'data']);
+        Route::get('/detail', [\App\Http\Controllers\RekapEligibleController::class, 'detail']);
+        Route::post('/simpan-nilai', [\App\Http\Controllers\RekapEligibleController::class, 'simpan_nilai']);
+        Route::post('/keputusan', [\App\Http\Controllers\RekapEligibleController::class, 'simpan_keputusan']);
+    });
+    Route::group(['prefix' => 'sepuluh-besar'], function () {
+        Route::get('/', [\App\Http\Controllers\SepuluhBesarController::class, 'index']);
+        Route::get('/data', [\App\Http\Controllers\SepuluhBesarController::class, 'data']);
+    });
 });

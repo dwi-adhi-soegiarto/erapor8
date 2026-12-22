@@ -91,7 +91,8 @@ class DownloadPenggunaTest extends TestCase
                 'data' => 'ptk',
                 'sekolah_id' => $sekolah->sekolah_id,
                 'semester_id' => $semester->semester_id,
-            ]
+            ],
+            false
         );
         $response = $this->get($signedUrl);
         $response->assertStatus(200);
