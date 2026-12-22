@@ -24,6 +24,13 @@ export default [
         action: 'read',
         subject: 'Administrator',
       },
+      {
+        title: 'Kesehatan & Log Sistem',
+        to: 'pengaturan-kesehatan-sistem',
+        icon: 'heart-pulse',
+        action: 'read',
+        subject: 'Administrator',
+      },
     ],
   },
 ]
