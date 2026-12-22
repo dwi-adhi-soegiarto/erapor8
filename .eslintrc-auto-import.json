@@ -374,6 +374,8 @@
     "buatZipPdf": true,
     "getKesimpulanUkk": true,
     "fetchSignedUrl": true,
-    "openSignedUrl": true
+    "openSignedUrl": true,
+    "hitungKuota": true,
+    "hitungSimulasi": true
   }
 }

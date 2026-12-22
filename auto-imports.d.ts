@@ -67,6 +67,8 @@ declare global {
   const getKesimpulanUkk: typeof import('./resources/js/utils/ukk.js')['getKesimpulanUkk']
   const h: typeof import('vue')['h']
   const hexToRgb: typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']
+  const hitungKuota: typeof import('./resources/js/utils/simulasiEligible.js')['hitungKuota']
+  const hitungSimulasi: typeof import('./resources/js/utils/simulasiEligible.js')['hitungSimulasi']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
@@ -440,6 +442,8 @@ declare module 'vue' {
     readonly getKesimpulanUkk: UnwrapRef<typeof import('./resources/js/utils/ukk.js')['getKesimpulanUkk']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly hexToRgb: UnwrapRef<typeof import('./resources/js/@core/utils/colorConverter.js')['hexToRgb']>
+    readonly hitungKuota: UnwrapRef<typeof import('./resources/js/utils/simulasiEligible.js')['hitungKuota']>
+    readonly hitungSimulasi: UnwrapRef<typeof import('./resources/js/utils/simulasiEligible.js')['hitungSimulasi']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
