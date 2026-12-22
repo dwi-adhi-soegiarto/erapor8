@@ -368,98 +368,125 @@ class SinkronisasiController extends Controller
         ]);
     }
     public function matev_rapor($repeat = NULL){
-        $rombel = RombonganBelajar::with('sekolah')->find(request()->rombongan_belajar_id);
-        $getMatev = getMatev($rombel->sekolah_id, $rombel->sekolah->npsn, $rombel->semester_id);
-        if($getMatev){
-            $jml_pembelajaran = Pembelajaran::where(function($query){
-                $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
-                $query->whereNotNull('kelompok_id');
-                $query->whereNotNull('no_urut');
-                $query->whereNull('induk_pembelajaran_id');
-            })->count();
-            $filtered = $getMatev->filter(function ($value, $key) {
-                return $value->rombongan_belajar_id == request()->rombongan_belajar_id;
-            });
-            if($filtered->count()){
-                MatevRapor::where('rombongan_belajar_id', request()->rombongan_belajar_id)->delete();
-                foreach($filtered->all() as $matev){
-                    DB::table('dapodik.matev_rapor')->updateOrInsert(
-                        ['id_evaluasi' => $matev->id_evaluasi],
+        try {
+            $rombel = RombonganBelajar::with('sekolah')->find(request()->rombongan_belajar_id);
+            if (!$rombel || !$rombel->sekolah) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Data rombongan belajar atau sekolah tidak ditemukan.',
+                    'request' => request()->all(),
+                ]);
+            }
+            $getMatev = null;
+            try {
+                $getMatev = getMatev($rombel->sekolah_id, $rombel->sekolah->npsn, $rombel->semester_id);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('matev_rapor: getMatev gagal, fallback ke generate lokal', [
+                    'rombongan_belajar_id' => request()->rombongan_belajar_id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+            if($getMatev){
+                $jml_pembelajaran = Pembelajaran::where(function($query){
+                    $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
+                    $query->whereNotNull('kelompok_id');
+                    $query->whereNotNull('no_urut');
+                    $query->whereNull('induk_pembelajaran_id');
+                })->count();
+                $filtered = $getMatev->filter(function ($value, $key) {
+                    return $value->rombongan_belajar_id == request()->rombongan_belajar_id;
+                });
+                if($filtered->count()){
+                    MatevRapor::where('rombongan_belajar_id', request()->rombongan_belajar_id)->delete();
+                    foreach($filtered->all() as $matev){
+                        DB::table('dapodik.matev_rapor')->updateOrInsert(
+                            ['id_evaluasi' => $matev->id_evaluasi],
+                            [
+                                'rombongan_belajar_id' => $matev->rombongan_belajar_id,
+                                'mata_pelajaran_id' => $matev->mata_pelajaran_id,
+                                'pembelajaran_id' => $matev->pembelajaran_id,
+                                'nm_mata_evaluasi' => $matev->nm_mata_evaluasi,
+                                'a_dari_template' => $matev->a_dari_template,
+                                'no_urut' => $matev->no_urut,
+                                'create_date' => $matev->create_date,
+                                'last_update' => $matev->last_update,
+                                'soft_delete' => $matev->soft_delete,
+                                'last_sync' => $matev->last_sync,
+                                'updater_id' => $matev->updater_id,
+                            ]
+                        );
+                    }
+                    if($jml_pembelajaran > $filtered->count()){
+                        $this->createMatev(request()->rombongan_belajar_id);
+                    }
+                    $data = [
+                        'color' => 'success',
+                        'title' => 'Berhasil!',
+                        'text' => $jml_pembelajaran.' Mata Evaluasi berhasil di ambil dari Dapodik',
+                        'request' => request()->all(),
+                    ];
+                } else {
+                    $this->createMatev(request()->rombongan_belajar_id);
+                    $data = [
+                        'color' => 'success',
+                        'title' => 'Berhasil!',
+                        'text' => 'Mata Evaluasi berhasil di generate dari kelas '.request()->nama_kelas.'!',
+                        'request' => request()->all(),
+                    ];
+                }
+            } else {
+                $pembelajaran = Pembelajaran::with('mata_pelajaran')->where(function($query){
+                    $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
+                    $query->whereNotNull('kelompok_id');
+                    $query->whereNotNull('no_urut');
+                    $query->whereNull('induk_pembelajaran_id');
+                })->orderBy('mata_pelajaran_id')->get();
+                $insert = 0;
+                $pembelajaran_id = [];
+                foreach($pembelajaran as $mapel){
+                    $insert++;
+                    $pembelajaran_id[] = $mapel->pembelajaran_id;
+                    $namaMapel = $mapel->mata_pelajaran?->nama ?? $mapel->nama_mata_pelajaran ?? '-';
+                    MatevRapor::updateOrCreate(
                         [
-                            'rombongan_belajar_id' => $matev->rombongan_belajar_id,
-                            'mata_pelajaran_id' => $matev->mata_pelajaran_id,
-                            'pembelajaran_id' => $matev->pembelajaran_id,
-                            'nm_mata_evaluasi' => $matev->nm_mata_evaluasi,
-                            'a_dari_template' => $matev->a_dari_template,
-                            'no_urut' => $matev->no_urut,
-                            'create_date' => $matev->create_date,
-                            'last_update' => $matev->last_update,
-                            'soft_delete' => $matev->soft_delete,
-                            'last_sync' => $matev->last_sync,
-                            'updater_id' => $matev->updater_id,
+                            'rombongan_belajar_id' => $mapel->rombongan_belajar_id,
+                            'mata_pelajaran_id' => $mapel->mata_pelajaran_id,
+                            'pembelajaran_id' => $mapel->pembelajaran_id,
+                        ],
+                        [
+                            'nm_mata_evaluasi' => Str::of($namaMapel)->limit(40),
+                            'a_dari_template' => 1,
+                            'no_urut' => $mapel->no_urut,
+                            'create_date' => Carbon::now()->subHour(),
+                            'last_update' => Carbon::now(),
+                            'soft_delete' => 0,
+                            'last_sync' => Carbon::now()->timezone('UTC')->subMinutes(30),
+                            'updater_id' => Str::uuid(),
                         ]
                     );
                 }
-                if($jml_pembelajaran > $filtered->count()){
-                    $this->createMatev(request()->rombongan_belajar_id);
-                }
+                MatevRapor::where('rombongan_belajar_id', request()->rombongan_belajar_id)->whereNotIn('pembelajaran_id', $pembelajaran_id)->update(['soft_delete' => 0]);
                 $data = [
                     'color' => 'success',
                     'title' => 'Berhasil!',
-                    'text' => $jml_pembelajaran.' Mata Evaluasi berhasil di ambil dari Dapodik',
-                    'request' => request()->all(),
-                ];
-            } else {
-                $this->createMatev(request()->rombongan_belajar_id);
-                $data = [
-                    'color' => 'success',
-                    'title' => 'Berhasil!',
-                    'text' => 'Mata Evaluasi berhasil di generate dari kelas '.request()->nama_kelas.'!',
+                    'text' => $insert.' Mata Evaluasi berhasil di generate dari kelas '.request()->nama_kelas.'!',
                     'request' => request()->all(),
                 ];
             }
-        } else {
-            $pembelajaran = Pembelajaran::where(function($query){
-                $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
-                $query->whereNotNull('kelompok_id');
-                $query->whereNotNull('no_urut');
-                $query->whereNull('induk_pembelajaran_id');
-            })->orderBy('mata_pelajaran_id')->get();
-            $insert = 0;
-            $pembelajaran_id = [];
-            foreach($pembelajaran as $mapel){
-                $insert++;
-                $pembelajaran_id[] = $mapel->pembelajaran_id;
-                MatevRapor::updateOrCreate(
-                    [
-                        'rombongan_belajar_id' => $mapel->rombongan_belajar_id,
-                        'mata_pelajaran_id' => $mapel->mata_pelajaran_id,
-                        'pembelajaran_id' => $mapel->pembelajaran_id,
-                    ],
-                    [
-                        'nm_mata_evaluasi' => Str::of($mapel->mata_pelajaran->nama)->limit(40),
-                        'a_dari_template' => 1,
-                        'no_urut' => $mapel->no_urut,
-                        'create_date' => Carbon::now()->subHour(),
-                        'last_update' => Carbon::now(),
-                        'soft_delete' => 0,
-                        'last_sync' => Carbon::now()->timezone('UTC')->subMinutes(30),
-                        'updater_id' => Str::uuid(),
-                    ]
-                );
-            }
-            MatevRapor::where('rombongan_belajar_id', request()->rombongan_belajar_id)->whereNotIn('pembelajaran_id', $pembelajaran_id)->update(['soft_delete' => 0]);
-            $data = [
-                'color' => 'success',
-                'title' => 'Berhasil!',
-                'text' => $insert.' Mata Evaluasi berhasil di generate dari kelas '.request()->nama_kelas.'!',
+            return response()->json($data);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('matev_rapor gagal: '.$e->getMessage(), [
+                'rombongan_belajar_id' => request()->rombongan_belajar_id,
+                'exception' => $e,
+            ]);
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Gagal generate Mata Evaluasi: '.$e->getMessage(),
                 'request' => request()->all(),
-            ];
-            if(!$repeat){
-                return $this->matev_rapor(1);
-            }
+            ]);
         }
-        return response()->json($data);
     }
     private function createMatev($rombongan_belajar_id){
         $pembelajaran = Pembelajaran::with('mata_pelajaran')->where(function($query) use ($rombongan_belajar_id){
@@ -1064,9 +1091,8 @@ class SinkronisasiController extends Controller
 
                 $mapelNama = strtolower((string) ($pb->nama_mata_pelajaran ?: ($pb->mata_pelajaran->nama ?? '')));
                 $isPklPb = ((int) $pb->mata_pelajaran_id === 800001000)
-                    || !is_null($pb->induk_pembelajaran_id)
                     || str_contains($mapelNama, 'praktik kerja lapangan')
-                    || str_contains($mapelNama, 'pkl');
+                    || (bool) preg_match('/\bpkl\b/', $mapelNama);
 
                 if ($isPklPb) {
                     $pklRombelIds[$rid] = true;
