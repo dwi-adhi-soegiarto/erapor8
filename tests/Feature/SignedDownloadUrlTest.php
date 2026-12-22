@@ -18,6 +18,8 @@ class SignedDownloadUrlTest extends TestCase
             "/downloads/leger-nilai-bulk/{$dummy}/20252",
             "/downloads/leger-nilai-akhir/{$dummy}/{$dummy}/20252",
             "/downloads/leger-nilai-akhir-bulk/{$dummy}/20252",
+            "/downloads/rekap-pdss/{$dummy}",
+            "/downloads/audit-anomali/{$dummy}/20261",
             "/cetak/sertifikat/{$dummy}/{$dummy}",
             "/cetak/rapor-semester/{$dummy}/{$dummy}/20252",
             "/cetak/rapor-nilai-akhir/{$dummy}/{$dummy}/20252",
@@ -147,6 +149,8 @@ class SignedDownloadUrlTest extends TestCase
             '/downloads/leger-nilai-akhir/',
             '/downloads/leger-nilai-akhir-bulk/',
             '/downloads/rekap-eligible/',
+            '/downloads/rekap-pdss/',
+            '/downloads/audit-anomali/',
             '/downloads/sepuluh-besar/',
             '/downloads/pengguna/',
         ];

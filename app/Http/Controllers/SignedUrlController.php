@@ -24,6 +24,8 @@ class SignedUrlController extends Controller
         'unduh-leger-nilai-akhir' => ['admin', 'waka', 'wali'],
         'unduh-leger-nilai-akhir-bulk' => ['admin', 'waka'],
         'rekap-eligible-excel' => ['admin', 'waka'],
+        'rekap-pdss-excel' => ['admin', 'waka'],
+        'audit-anomali-excel' => ['admin', 'waka'],
         'sepuluh-besar-excel' => ['admin', 'waka'],
         'sepuluh-besar-pdf' => ['admin', 'waka'],
         'sertifikat' => ['admin', 'waka', 'wali', 'guru'],

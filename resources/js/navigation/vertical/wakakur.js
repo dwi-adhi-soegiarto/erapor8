@@ -59,6 +59,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Audit Anomali',
+        to: 'monitoring-audit-anomali',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]

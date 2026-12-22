@@ -234,4 +234,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/detail', [\App\Http\Controllers\KesiapanRaporController::class, 'detail']);
         Route::get('/walas', [\App\Http\Controllers\KesiapanRaporController::class, 'walas']);
     });
+    Route::group(['prefix' => 'audit-anomali'], function () {
+        Route::get('/', [\App\Http\Controllers\AuditAnomaliController::class, 'index']);
+        Route::post('/fix', [\App\Http\Controllers\AuditAnomaliController::class, 'fix']);
+    });
 });

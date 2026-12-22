@@ -109,6 +109,22 @@ const unduhExcel = async () => {
   await openSignedUrl('rekap-eligible-excel', params, '_blank')
 }
 
+const unduhPdss = async () => {
+  if (!semesterId.value || !tingkat.value || !jurusanSpId.value || !kolomDipilih.value.length) return
+  const params = {
+    sekolah_id: $user.sekolah_id,
+    semester_id: semesterId.value,
+    tingkat: String(tingkat.value),
+    jurusan_sp_id: jurusanSpId.value,
+    kolom: kolomDipilih.value.join(','),
+    persen: String(persenKuota.value ?? 40),
+    pembulatan: pembulatan.value,
+    wajib_lengkap: wajibLengkap.value ? '1' : '0',
+  }
+  if (rombelId.value) params.rombongan_belajar_id = rombelId.value
+  await openSignedUrl('rekap-pdss-excel', params, '_blank')
+}
+
 const terapkanPresetAkreditasi = () => {
   const item = opsiAkreditasi.find(a => a.value === akreditasi.value)
   if (!item || item.dasar === null) return
@@ -646,6 +662,14 @@ const infoStatus = row => {
               @click="unduhExcel"
             >
               Unduh Excel (2 Sheet)
+            </VBtn>
+            <VBtn
+              color="primary"
+              prepend-icon="tabler-table-export"
+              :disabled="!hasil.siswa.length"
+              @click="unduhPdss"
+            >
+              Unduh Excel PDSS (3-in-1)
             </VBtn>
           </div>
         </VCardText>

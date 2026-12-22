@@ -27,4 +27,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Audit Anomali',
+    icon: { icon: 'tabler-report-search' },
+    to: 'audit-anomali',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\RekapEligibleExport;
+use App\Exports\RekapPdssExport;
 use App\Models\JurusanSp;
 use App\Models\PesertaDidik;
 use App\Models\RekapEligibleKeputusan;
@@ -271,6 +272,44 @@ class RekapEligibleController extends Controller
 
         return Excel::download(
             new RekapEligibleExport($hasil, $sekolah),
+            $namaFile
+        );
+    }
+
+    /** GET /downloads/rekap-pdss/{sekolah_id} — unduh Excel PDSS 3-in-1 (Ringkasan + Per Semester + Matriks). */
+    public function exportPdss(string $sekolah_id)
+    {
+        $semesterId = (string) request()->semester_id;
+        $tingkat = (int) request()->tingkat;
+        $jurusanSpId = (string) request()->jurusan_sp_id;
+        $kolom = $this->parseKolom(request()->kolom);
+        $persen = (float) request()->input('persen', 40);
+        $pembulatan = request()->input('pembulatan', 'atas') === 'bawah' ? 'bawah' : 'atas';
+        $wajibLengkap = filter_var(request()->input('wajib_lengkap', false), FILTER_VALIDATE_BOOLEAN);
+        $rombelId = request()->filled('rombongan_belajar_id') ? (string) request()->rombongan_belajar_id : null;
+
+        abort_unless($semesterId && $tingkat && $jurusanSpId, 422, 'Parameter unduh rekap PDSS tidak lengkap.');
+
+        $hasil = $this->service->hitung(
+            sekolahId: $sekolah_id,
+            semesterId: $semesterId,
+            tingkat: $tingkat,
+            jurusanSpId: $jurusanSpId,
+            kolomDipilih: $kolom,
+            persenKuota: $persen,
+            pembulatan: $pembulatan,
+            wajibLengkap: $wajibLengkap,
+            rombonganBelajarId: $rombelId,
+            sertakanDetailMapel: true,
+        );
+
+        $sekolah = Sekolah::find($sekolah_id);
+        $namaJurusan = $hasil['jurusan']['nama'] ?? 'Jurusan';
+        $namaRombel = $hasil['filter_rombel_nama'] ? ' - ' . $hasil['filter_rombel_nama'] : '';
+        $namaFile = Str::slug("rekap-pdss-3in1-kelas-{$tingkat}-{$namaJurusan}{$namaRombel}") . '.xlsx';
+
+        return Excel::download(
+            new RekapPdssExport($hasil, $sekolah),
             $namaFile
         );
     }
