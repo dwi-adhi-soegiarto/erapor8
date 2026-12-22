@@ -27,6 +27,7 @@ class SignedUrlController extends Controller
         'rekap-pdss-excel' => ['admin', 'waka'],
         'audit-anomali-excel' => ['admin', 'waka'],
         'ketidakhadiran-template' => ['admin', 'waka', 'wali'],
+        'pusat-ekskul-excel' => ['admin', 'waka'],
         'sepuluh-besar-excel' => ['admin', 'waka'],
         'sepuluh-besar-pdf' => ['admin', 'waka'],
         'sertifikat' => ['admin', 'waka', 'wali', 'guru'],

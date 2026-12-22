@@ -18,6 +18,7 @@ Route::group(['prefix' => 'downloads'], function () {
     Route::get('/rekap-pdss/{sekolah_id}', [\App\Http\Controllers\RekapEligibleController::class, 'exportPdss'])->middleware('signed:relative')->name('rekap-pdss-excel');
     Route::get('/audit-anomali/{sekolah_id}/{semester_id}', [\App\Http\Controllers\AuditAnomaliController::class, 'excel'])->middleware('signed:relative')->name('audit-anomali-excel');
     Route::get('/ketidakhadiran-template/{rombongan_belajar_id}/{semester_id}', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'template'])->middleware('signed:relative')->name('ketidakhadiran-template');
+    Route::get('/pusat-ekskul/{sekolah_id}/{semester_id}', [\App\Http\Controllers\PusatEkskulController::class, 'export'])->middleware('signed:relative')->name('pusat-ekskul-excel');
     Route::get('/sepuluh-besar/{sekolah_id}', [\App\Http\Controllers\SepuluhBesarController::class, 'excel'])->middleware('signed:relative')->name('sepuluh-besar-excel');
 
     Route::get('/pengguna/{data}/{sekolah_id}/{semester_id}', [DownloadController::class, 'pengguna'])->middleware('signed:relative')->name('unduh-pengguna');

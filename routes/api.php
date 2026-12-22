@@ -243,4 +243,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/list', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'list']);
         Route::post('/import', [\App\Http\Controllers\KetidakhadiranExcelController::class, 'import']);
     });
+    Route::group(['prefix' => 'pusat-ekskul'], function () {
+        Route::get('/', [\App\Http\Controllers\PusatEkskulController::class, 'index']);
+        Route::post('/simpan', [\App\Http\Controllers\PusatEkskulController::class, 'simpan']);
+    });
 });
