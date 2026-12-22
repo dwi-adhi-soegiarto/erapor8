@@ -17,9 +17,18 @@ const diag = ref(null)
 const logs = ref({ exists: false, size_bytes: 0, entries: [], total_returned: 0 })
 const logFilter = ref({
   level: 'ALL',
+  env: 'no_testing',
   lines: 300,
   q: '',
 })
+
+const envOptions = [
+  { title: 'Sembunyikan testing (PHPUnit)', value: 'no_testing' },
+  { title: 'Semua Lingkungan', value: 'all' },
+  { title: 'local', value: 'local' },
+  { title: 'production', value: 'production' },
+  { title: 'testing', value: 'testing' },
+]
 
 const levelOptions = [
   { title: 'Semua Level', value: 'ALL' },
@@ -73,6 +82,7 @@ const fetchLogs = async () => {
       query: {
         lines: logFilter.value.lines,
         level: logFilter.value.level,
+        env: logFilter.value.env,
         q: logFilter.value.q,
       },
     })
@@ -227,13 +237,16 @@ onMounted(onRefreshAll)
       <VDivider />
       <VCardText>
         <VRow>
-          <VCol cols="12" md="3">
+          <VCol cols="12" md="2">
             <AppSelect v-model="logFilter.level" :items="levelOptions" item-title="title" item-value="value" label="Level" @update:model-value="fetchLogs" />
           </VCol>
           <VCol cols="12" md="3">
+            <AppSelect v-model="logFilter.env" :items="envOptions" item-title="title" item-value="value" label="Lingkungan" @update:model-value="fetchLogs" />
+          </VCol>
+          <VCol cols="12" md="2">
             <AppSelect v-model="logFilter.lines" :items="lineOptions" item-title="title" item-value="value" label="Jumlah Baris" @update:model-value="fetchLogs" />
           </VCol>
-          <VCol cols="12" md="6">
+          <VCol cols="12" md="5">
             <AppTextField
               v-model="logFilter.q"
               label="Cari di Log"
@@ -262,9 +275,14 @@ onMounted(onRefreshAll)
           <tr v-for="(entry, idx) in logs.entries" :key="idx">
             <td class="text-caption text-no-wrap">{{ entry.timestamp }}</td>
             <td>
-              <VChip size="x-small" :color="levelColor(entry.level)" variant="tonal">
-                {{ entry.level }}
-              </VChip>
+              <div class="d-flex flex-column gap-1">
+                <VChip size="x-small" :color="levelColor(entry.level)" variant="tonal">
+                  {{ entry.level }}
+                </VChip>
+                <VChip v-if="entry.env" size="x-small" :color="entry.env === 'testing' ? 'secondary' : 'primary'" variant="outlined">
+                  {{ entry.env }}
+                </VChip>
+              </div>
             </td>
             <td>
               <pre class="text-caption mb-0" style="white-space: pre-wrap; word-break: break-word; font-family: monospace;">{{ entry.message }}</pre>

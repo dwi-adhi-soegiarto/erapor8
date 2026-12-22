@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\Sekolah;
+use App\Models\Semester;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class SystemHealthService
 {
-    public function diagnostics(): array
+    public function diagnostics(?string $sekolahId = null, ?string $semesterId = null): array
     {
         return [
             'checked_at' => now()->toDateTimeString(),
@@ -33,18 +36,19 @@ class SystemHealthService
                 'fileinfo',
             ]),
             'database' => $this->checkDatabase(),
-            'dapodik' => $this->checkDapodik(),
+            'dapodik' => $this->checkDapodik($sekolahId, $semesterId),
             'disk' => $this->checkDisk(),
             'backup' => $this->checkBackup(),
             'log' => $this->checkLogFile(),
         ];
     }
 
-    public function tailLogs(int $lines = 300, ?string $level = null, ?string $q = null, ?string $logPath = null): array
+    public function tailLogs(int $lines = 300, ?string $level = null, ?string $q = null, ?string $logPath = null, ?string $env = null): array
     {
         $path = $logPath ?: storage_path('logs/laravel.log');
         $lines = max(50, min(2000, $lines));
         $levelFilter = $level ? strtoupper(trim($level)) : null;
+        $envFilter = $env ? strtolower(trim($env)) : null;
         $needle = $q ? mb_strtolower(trim($q)) : null;
 
         if (! is_file($path) || ! is_readable($path)) {
@@ -60,12 +64,20 @@ class SystemHealthService
         $rawLines = $this->readLastLines($path, $lines);
         $entries = $this->parseLogLines($rawLines);
 
-        $filtered = array_values(array_filter($entries, function (array $entry) use ($levelFilter, $needle) {
+        $filtered = array_values(array_filter($entries, function (array $entry) use ($levelFilter, $envFilter, $needle) {
             if ($levelFilter && $levelFilter !== 'ALL' && $entry['level'] !== $levelFilter) {
                 return false;
             }
+            if ($envFilter && $envFilter !== 'all') {
+                if ($envFilter === 'no_testing' && $entry['env'] === 'testing') {
+                    return false;
+                }
+                if ($envFilter !== 'no_testing' && $entry['env'] !== $envFilter) {
+                    return false;
+                }
+            }
             if ($needle !== null && $needle !== '') {
-                $haystack = mb_strtolower($entry['timestamp'].' '.$entry['level'].' '.$entry['message']);
+                $haystack = mb_strtolower($entry['timestamp'].' '.$entry['env'].' '.$entry['level'].' '.$entry['message']);
                 if (! str_contains($haystack, $needle)) {
                     return false;
                 }
@@ -119,34 +131,71 @@ class SystemHealthService
         }
     }
 
-    private function checkDapodik(): array
+    private function checkDapodik(?string $sekolahId = null, ?string $semesterId = null): array
     {
-        if (! config('database.connections.dapodik')) {
+        try {
+            $sekolah = $sekolahId ? Sekolah::find($sekolahId) : Sekolah::first();
+            $targetSekolahId = $sekolah?->sekolah_id ?? $sekolahId;
+            $urlRaw = trim((string) get_setting('url_dapodik', $targetSekolahId));
+            $token = trim((string) get_setting('token_dapodik', $targetSekolahId));
+            $npsn = trim((string) ($sekolah?->npsn ?? ''));
+            $activeSemesterId = $semesterId ?: (string) (Semester::where('periode_aktif', 1)->value('semester_id') ?? '');
+        } catch (Throwable $e) {
             return [
                 'ok' => false,
                 'configured' => false,
                 'latency_ms' => null,
-                'message' => 'Koneksi dapodik belum dikonfigurasi.',
+                'url' => null,
+                'message' => 'Tidak dapat membaca konfigurasi Dapodik: '.$e->getMessage(),
             ];
         }
 
+        if ($urlRaw === '' || $token === '') {
+            return [
+                'ok' => false,
+                'configured' => false,
+                'latency_ms' => null,
+                'url' => $urlRaw ?: null,
+                'message' => 'URL atau Token Web Service Dapodik belum diisi di Pengaturan Umum.',
+            ];
+        }
+
+        $baseUrl = rtrim($urlRaw, '/');
+        if (! preg_match('#^https?://#i', $baseUrl)) {
+            $baseUrl = 'http://'.$baseUrl;
+        }
+
+        $endpoint = $baseUrl.'/WebService/getSekolah?npsn='.urlencode($npsn).'&semester_id='.urlencode($activeSemesterId);
+
         try {
             $start = microtime(true);
-            DB::connection('dapodik')->select('SELECT 1');
+            $response = Http::withToken($token)->timeout(4)->get($endpoint);
             $latencyMs = round((microtime(true) - $start) * 1000, 1);
 
+            if ($response->successful()) {
+                return [
+                    'ok' => true,
+                    'configured' => true,
+                    'latency_ms' => $latencyMs,
+                    'url' => $urlRaw,
+                    'message' => "Web Service terhubung ({$urlRaw}).",
+                ];
+            }
+
             return [
-                'ok' => true,
+                'ok' => false,
                 'configured' => true,
                 'latency_ms' => $latencyMs,
-                'message' => 'Terhubung (read-only check OK).',
+                'url' => $urlRaw,
+                'message' => "HTTP {$response->status()} dari {$urlRaw}. Cek token/NPSN Dapodik.",
             ];
         } catch (Throwable $e) {
             return [
                 'ok' => false,
                 'configured' => true,
                 'latency_ms' => null,
-                'message' => 'Tidak terhubung: '.$e->getMessage(),
+                'url' => $urlRaw,
+                'message' => "Tidak dapat menjangkau {$urlRaw}: ".$e->getMessage(),
             ];
         }
     }
@@ -264,7 +313,7 @@ class SystemHealthService
     {
         $entries = [];
         $current = null;
-        $pattern = '/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+[^.]+\.([A-Z]+):\s*(.*)$/';
+        $pattern = '/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+([^.]+)\.([A-Z]+):\s*(.*)$/';
 
         foreach ($lines as $line) {
             if (preg_match($pattern, $line, $m)) {
@@ -273,14 +322,16 @@ class SystemHealthService
                 }
                 $current = [
                     'timestamp' => $m[1],
-                    'level' => $m[2],
-                    'message' => $m[3],
+                    'env' => strtolower(trim($m[2])),
+                    'level' => $m[3],
+                    'message' => $m[4],
                 ];
             } elseif ($current !== null) {
                 $current['message'] .= "\n".$line;
             } else {
                 $current = [
                     'timestamp' => '-',
+                    'env' => 'unknown',
                     'level' => 'INFO',
                     'message' => $line,
                 ];

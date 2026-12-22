@@ -20,7 +20,10 @@ class SystemHealthController extends Controller
             return response()->json(['message' => 'Hanya Administrator yang dapat mengakses halaman ini.'], 403);
         }
 
-        return response()->json($this->service->diagnostics());
+        $semesterId = (string) ($request->query('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
+        $sekolahId = $request->query('sekolah_id') ?: $request->user()?->sekolah_id;
+
+        return response()->json($this->service->diagnostics($sekolahId, $semesterId));
     }
 
     public function logs(Request $request): JsonResponse
@@ -31,9 +34,10 @@ class SystemHealthController extends Controller
 
         $lines = (int) $request->query('lines', 300);
         $level = $request->query('level');
+        $env = $request->query('env');
         $q = $request->query('q');
 
-        return response()->json($this->service->tailLogs($lines, $level, $q));
+        return response()->json($this->service->tailLogs($lines, $level, $q, null, $env));
     }
 
     public function downloadLog(): BinaryFileResponse
