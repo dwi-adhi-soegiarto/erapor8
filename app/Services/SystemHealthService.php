@@ -190,12 +190,23 @@ class SystemHealthService
                 'message' => "HTTP {$response->status()} dari {$urlRaw}. Cek token/NPSN Dapodik.",
             ];
         } catch (Throwable $e) {
+            $raw = $e->getMessage();
+            if (str_contains($raw, 'cURL error 7') || str_contains($raw, 'Connection refused')) {
+                $friendly = "Dapodik ({$urlRaw}) sedang offline atau service DapodikWebSrv belum berjalan.";
+            } elseif (str_contains($raw, 'cURL error 28') || str_contains($raw, 'timed out')) {
+                $friendly = "Koneksi ke Dapodik ({$urlRaw}) kehabisan waktu (timeout). Pastikan Dapodik tidak sedang sibuk/hang.";
+            } elseif (str_contains($raw, 'cURL error 6') || str_contains($raw, 'Could not resolve host')) {
+                $friendly = "Alamat host Dapodik ({$urlRaw}) tidak ditemukan. Periksa URL Dapodik di Pengaturan Umum.";
+            } else {
+                $friendly = "Tidak dapat menjangkau Dapodik ({$urlRaw}). Periksa URL dan status service Dapodik.";
+            }
+
             return [
                 'ok' => false,
                 'configured' => true,
                 'latency_ms' => null,
                 'url' => $urlRaw,
-                'message' => "Tidak dapat menjangkau {$urlRaw}: ".$e->getMessage(),
+                'message' => $friendly,
             ];
         }
     }
