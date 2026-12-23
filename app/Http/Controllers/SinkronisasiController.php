@@ -632,21 +632,31 @@ class SinkronisasiController extends Controller
             }
 
             $preflightBody = $preflight->json();
+            $activePembelajaranIds = null;
             if (is_array($preflightBody) && array_key_exists('rows', $preflightBody) && is_array($preflightBody['rows'])) {
-                $foundRombel = collect($preflightBody['rows'])->contains(function ($row) {
+                $foundRombelRow = collect($preflightBody['rows'])->first(function ($row) {
                     return is_array($row) && ($row['rombongan_belajar_id'] ?? null) === request()->rombongan_belajar_id;
                 });
 
-                if (!$foundRombel) {
+                if (!$foundRombelRow) {
                     return response()->json([
                         'color' => 'error',
                         'title' => 'Rombel Tidak Ditemukan!',
                         'text' => 'Kelas '.request()->nama_kelas.' tidak ditemukan di Dapodik pada semester '.$semesterId.'. Pastikan semester tujuan sesuai.',
                         'matev_success' => 0,
                         'matev_failed' => 0,
+                        'matev_skipped' => 0,
                         'nilai_success' => 0,
                         'nilai_failed' => 0,
                     ]);
+                }
+
+                if (isset($foundRombelRow['pembelajaran']) && is_array($foundRombelRow['pembelajaran'])) {
+                    $activePembelajaranIds = collect($foundRombelRow['pembelajaran'])
+                        ->map(fn ($p) => is_array($p) ? ($p['pembelajaran_id'] ?? null) : null)
+                        ->filter()
+                        ->values()
+                        ->all();
                 }
             }
         } catch (\Throwable $e) {
@@ -664,6 +674,8 @@ class SinkronisasiController extends Controller
 
         $matevSuccess = 0;
         $matevFailed = 0;
+        $matevSkipped = 0;
+        $skippedNames = [];
         $nilaiSuccess = 0;
         $nilaiFailed = 0;
         $errors = [];
@@ -675,6 +687,11 @@ class SinkronisasiController extends Controller
                 $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
             })->get();
             foreach($matev_rapor as $matev){
+                if ($activePembelajaranIds !== null && $matev->pembelajaran_id && !in_array($matev->pembelajaran_id, $activePembelajaranIds, true)) {
+                    $matevSkipped++;
+                    $skippedNames[] = $matev->nm_mata_evaluasi;
+                    continue;
+                }
                 $insert_matev = $matev->toArray();
                 unset($insert_matev['status'], $insert_matev['pembelajaran']);
                 $insert_matev['last_update'] = Carbon::now()->addHour(6);
@@ -765,6 +782,9 @@ class SinkronisasiController extends Controller
         }
 
         $text = $matevSuccess.' Mata Evaluasi dan '.$nilaiSuccess.' Nilai Akhir berhasil dikirim dari kelas '.request()->nama_kelas.' (semester '.$semesterId.').';
+        if ($matevSkipped > 0) {
+            $text .= ' Dilewati (tidak ada di Dapodik): '.$matevSkipped.' Mata Evaluasi.';
+        }
         if ($matevFailed > 0 || $nilaiFailed > 0) {
             $text .= ' Gagal: '.$matevFailed.' Mata Evaluasi, '.$nilaiFailed.' Nilai.';
         }
@@ -775,6 +795,8 @@ class SinkronisasiController extends Controller
             'text' => $text,
             'matev_success' => $matevSuccess,
             'matev_failed' => $matevFailed,
+            'matev_skipped' => $matevSkipped,
+            'skipped_names' => $skippedNames,
             'nilai_success' => $nilaiSuccess,
             'nilai_failed' => $nilaiFailed,
             'errors' => $errors,
