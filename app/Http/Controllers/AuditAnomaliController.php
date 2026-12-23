@@ -63,6 +63,19 @@ class AuditAnomaliController extends Controller
             ], 422);
         }
 
+        \App\Services\AuditLogService::record(
+            'anomali',
+            'auto_fix',
+            'Auto-Fix anomali '.$validated['kategori'].': '.$res['pesan'],
+            [
+                'kategori' => $validated['kategori'],
+                'semester_id' => $semesterId,
+                'ids_count' => count($validated['ids'] ?? []),
+            ],
+            $user->sekolah_id,
+            $user
+        );
+
         return response()->json([
             'color' => 'success',
             'title' => 'Berhasil',

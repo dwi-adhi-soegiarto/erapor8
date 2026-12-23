@@ -36,6 +36,14 @@ class AnalisisKetuntasanController extends Controller
         $batas = is_numeric($request->query('batas')) ? (float) $request->query('batas') : 75.0;
         $tingkat = $request->query('tingkat') ? (int) $request->query('tingkat') : null;
         $search = $request->query('search');
+        $batasMapelRaw = $request->query('batas_mapel');
+        $batasMapel = [];
+        if (is_string($batasMapelRaw) && $batasMapelRaw !== '') {
+            $decoded = json_decode($batasMapelRaw, true);
+            if (is_array($decoded)) {
+                $batasMapel = $decoded;
+            }
+        }
 
         $result = $this->service->hitung(
             (string) $user->sekolah_id,
@@ -43,6 +51,7 @@ class AnalisisKetuntasanController extends Controller
             $batas,
             $tingkat,
             $search ? (string) $search : null,
+            $batasMapel,
         );
 
         return response()->json($result);

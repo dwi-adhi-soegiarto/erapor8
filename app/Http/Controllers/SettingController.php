@@ -653,6 +653,14 @@ class SettingController extends Controller
             'guru' => $target->email,
             'ip' => request()->ip(),
         ]);
+        \App\Services\AuditLogService::record(
+            'pengguna',
+            'login_sebagai',
+            'Admin masuk sebagai guru: '.$target->email,
+            ['target_user_id' => $target->user_id, 'target_email' => $target->email],
+            $admin->sekolah_id,
+            $admin
+        );
         return response()->json(app(AuthController::class)->loggedUser($target));
     }
 
@@ -1223,6 +1231,14 @@ class SettingController extends Controller
         } else {
             $result = $restoreService->restoreFromZip(Storage::disk('local')->path($path), null, true);
         }
+        \App\Services\AuditLogService::record(
+            'restore',
+            'proses_restore',
+            ($result['success'] ? 'Restore database berhasil: ' : 'Restore database gagal: ').$result['message'],
+            ['success' => (bool) $result['success'], 'path' => basename((string) $path)],
+            request()->user()?->sekolah_id,
+            request()->user()
+        );
         return response()->json([
             'success' => $result['success'],
             'color' => $result['success'] ? 'success' : 'error',

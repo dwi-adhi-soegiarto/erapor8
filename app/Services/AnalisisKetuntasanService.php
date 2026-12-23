@@ -12,8 +12,16 @@ class AnalisisKetuntasanService
         float $batas = 75.0,
         ?int $tingkat = null,
         ?string $search = null,
+        array $batasMapel = [],
     ): array {
         $batas = max(0.0, min(100.0, $batas));
+        $normalizedBatasMapel = [];
+        foreach ($batasMapel as $mapelName => $val) {
+            $key = mb_strtolower(trim((string) $mapelName));
+            if ($key !== '' && is_numeric($val)) {
+                $normalizedBatasMapel[$key] = max(0.0, min(100.0, (float) $val));
+            }
+        }
 
         $query = DB::table('pembelajaran as p')
             ->join('rombongan_belajar as r', 'r.rombongan_belajar_id', '=', 'p.rombongan_belajar_id')
@@ -108,6 +116,10 @@ class AnalisisKetuntasanService
             $min = round(min($scores), 2);
             $max = round(max($scores), 2);
 
+            $mapelKey = mb_strtolower(trim((string) $p->nama_mata_pelajaran));
+            $isOverride = array_key_exists($mapelKey, $normalizedBatasMapel);
+            $rowBatas = $isOverride ? $normalizedBatasMapel[$mapelKey] : $batas;
+
             $tuntas = 0;
             $bLt70 = 0;
             $b7079 = 0;
@@ -115,7 +127,7 @@ class AnalisisKetuntasanService
             $b90100 = 0;
 
             foreach ($scores as $s) {
-                if ($s >= $batas) {
+                if ($s >= $rowBatas) {
                     $tuntas++;
                 }
                 if ($s < 70) {
@@ -151,6 +163,8 @@ class AnalisisKetuntasanService
                 'tuntas' => $tuntas,
                 'belum_tuntas' => $belum,
                 'persen_tuntas' => $persen,
+                'batas' => $rowBatas,
+                'is_batas_override' => $isOverride,
                 'bucket_lt_70' => $bLt70,
                 'bucket_70_79' => $b7079,
                 'bucket_80_89' => $b8089,

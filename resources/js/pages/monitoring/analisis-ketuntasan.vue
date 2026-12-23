@@ -10,9 +10,14 @@ definePage({
   },
 })
 
+const STORAGE_KEY = 'analisis_ketuntasan_batas_mapel'
+
 const loading = ref(false)
 const semesterId = ref('')
 const batas = ref(75)
+const batasMapel = ref({})
+const overrideDialog = ref(false)
+const overrideDraft = ref({})
 const tingkat = ref(null)
 const search = ref('')
 const summary = ref({
@@ -33,6 +38,62 @@ const tingkatOptions = [
   { title: 'Kelas 13', value: 13 },
 ]
 
+const loadOverrides = () => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') {
+        batasMapel.value = parsed
+      }
+    }
+  } catch {
+    batasMapel.value = {}
+  }
+}
+
+const mapelList = computed(() => {
+  const names = new Set()
+  rows.value.forEach(r => {
+    if (r.nama_mapel) names.add(r.nama_mapel)
+  })
+  Object.keys(batasMapel.value).forEach(k => names.add(k))
+
+  return Array.from(names).sort((a, b) => a.localeCompare(b))
+})
+
+const overrideCount = computed(() => Object.keys(batasMapel.value).length)
+
+const openOverrideDialog = () => {
+  overrideDraft.value = { ...batasMapel.value }
+  overrideDialog.value = true
+}
+
+const saveOverrides = async () => {
+  const cleaned = {}
+  Object.entries(overrideDraft.value).forEach(([k, v]) => {
+    if (v !== '' && v !== null && v !== undefined && !Number.isNaN(Number(v))) {
+      cleaned[k] = Math.max(0, Math.min(100, Number(v)))
+    }
+  })
+  batasMapel.value = cleaned
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned))
+  } catch {}
+  overrideDialog.value = false
+  await fetchData()
+}
+
+const resetOverrides = async () => {
+  overrideDraft.value = {}
+  batasMapel.value = {}
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {}
+  overrideDialog.value = false
+  await fetchData()
+}
+
 const fetchData = async () => {
   loading.value = true
   try {
@@ -41,6 +102,7 @@ const fetchData = async () => {
         batas: batas.value ?? 75,
         tingkat: tingkat.value || undefined,
         search: search.value || undefined,
+        batas_mapel: overrideCount.value ? JSON.stringify(batasMapel.value) : undefined,
       },
     })
     semesterId.value = res.semester_id || ''
@@ -62,6 +124,7 @@ const persenColor = val => {
 }
 
 onMounted(() => {
+  loadOverrides()
   fetchData()
 })
 </script>
@@ -112,6 +175,17 @@ onMounted(() => {
         <template #title>Analisis Ketuntasan & Sebaran Nilai per Guru / Mapel</template>
         <template #subtitle>
           Diurutkan dari persentase ketuntasan terendah untuk memudahkan evaluasi akhir semester.
+        </template>
+        <template #append>
+          <VBtn
+            variant="tonal"
+            color="primary"
+            size="small"
+            prepend-icon="tabler-adjustments-horizontal"
+            @click="openOverrideDialog"
+          >
+            Batas per Mapel{{ overrideCount ? ` (${overrideCount})` : '' }}
+          </VBtn>
         </template>
       </VCardItem>
 
@@ -204,6 +278,14 @@ onMounted(() => {
                   <span class="text-caption font-weight-bold">
                     {{ row.persen_tuntas }}% ({{ row.tuntas }}/{{ row.jumlah_siswa }})
                   </span>
+                  <VChip
+                    v-if="row.is_batas_override"
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                  >
+                    Batas ≥ {{ row.batas }}
+                  </VChip>
                   <VProgressLinear
                     :model-value="row.persen_tuntas"
                     :color="persenColor(row.persen_tuntas)"
@@ -226,5 +308,48 @@ onMounted(() => {
         </VTable>
       </VCardText>
     </VCard>
+
+    <VDialog v-model="overrideDialog" max-width="640" scrollable>
+      <VCard>
+        <VCardItem>
+          <VCardTitle>Override Batas Tuntas per Mapel</VCardTitle>
+          <VCardSubtitle>Kosongkan jika ingin mengikuti batas global (≥ {{ batas }}). Tersimpan otomatis di browser ini.</VCardSubtitle>
+        </VCardItem>
+        <VDivider />
+        <VCardText style="max-height: 420px;">
+          <VRow dense>
+            <VCol
+              v-for="nama in mapelList"
+              :key="nama"
+              cols="12"
+              sm="6"
+            >
+              <VTextField
+                v-model="overrideDraft[nama]"
+                :label="nama"
+                :placeholder="`Global (${batas})`"
+                type="number"
+                min="0"
+                max="100"
+                density="compact"
+                clearable
+                hide-details
+                class="mb-2"
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VDivider />
+        <VCardText class="d-flex justify-space-between align-center flex-wrap gap-2">
+          <VBtn variant="tonal" color="error" @click="resetOverrides">
+            Reset Semua
+          </VBtn>
+          <div class="d-flex gap-2">
+            <VBtn variant="tonal" color="secondary" @click="overrideDialog = false">Batal</VBtn>
+            <VBtn color="primary" @click="saveOverrides">Terapkan</VBtn>
+          </div>
+        </VCardText>
+      </VCard>
+    </VDialog>
   </div>
 </template>
