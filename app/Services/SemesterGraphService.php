@@ -146,6 +146,18 @@ class SemesterGraphService
                 ->all();
         }
 
+        $anggotaTable = $this->resolveTable($conn, 'anggota_rombel');
+        $siswaCounts = [];
+        if ($anggotaTable !== null) {
+            $siswaCounts = $conn->table($anggotaTable)
+                ->selectRaw('semester_id, COUNT(DISTINCT peserta_didik_id) as total')
+                ->whereNotNull('semester_id')
+                ->whereNull('deleted_at')
+                ->groupBy('semester_id')
+                ->pluck('total', 'semester_id')
+                ->all();
+        }
+
         $allIds = array_unique(array_merge(array_keys($rombelCounts), array_keys($nilaiCounts)));
         rsort($allIds, SORT_STRING);
 
@@ -156,6 +168,7 @@ class SemesterGraphService
                 'semester_id' => $idStr,
                 'nama' => (string) ($semesterNames[$idStr] ?? $this->formatSemesterFallbackName($idStr)),
                 'rombel_count' => (int) ($rombelCounts[$idStr] ?? 0),
+                'siswa_count' => (int) ($siswaCounts[$idStr] ?? 0),
                 'nilai_count' => (int) ($nilaiCounts[$idStr] ?? 0),
             ];
         }
