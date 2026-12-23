@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\SocialAuthController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\FcgidTimeoutController;
 use App\Http\Controllers\SinkronisasiController;
 use App\Http\Controllers\PtkController;
 use App\Http\Controllers\RombelController;
@@ -67,6 +68,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('/kirim-data', [SinkronisasiController::class, 'kirim_data']);
         Route::get('/nilai-dapodik', [SinkronisasiController::class, 'nilai_dapodik']);
         Route::post('/cek-koneksi', [SinkronisasiController::class, 'cek_koneksi']);
+        Route::get('/fcgid-timeout', [FcgidTimeoutController::class, 'status']);
+        Route::post('/fcgid-timeout', [FcgidTimeoutController::class, 'update']);
     });
     Route::group(['prefix' => 'setting'], function () {
         Route::get('/', [SettingController::class, 'index']);

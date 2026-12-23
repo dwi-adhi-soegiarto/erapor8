@@ -66,6 +66,43 @@ const options = ref({
   sortbydesc: 'ASC',
 });
 const loadingTable = ref(false)
+const fcgidStatus = ref(null)
+const fcgidLoading = ref(false)
+const fetchFcgidStatus = async () => {
+  try {
+    const res = await $api('/sinkronisasi/fcgid-timeout')
+    fcgidStatus.value = res
+  } catch (e) {
+    fcgidStatus.value = null
+  }
+}
+const optimizeFcgidTimeout = async () => {
+  fcgidLoading.value = true
+  try {
+    const res = await $api('/sinkronisasi/fcgid-timeout', {
+      method: 'POST',
+      body: { restore: false },
+    })
+    notif.value = {
+      color: res?.color || 'info',
+      title: res?.title || 'Informasi',
+      text: res?.text || '',
+    }
+    if (res?.status) {
+      fcgidStatus.value = res.status
+    }
+    isAlertDialogVisible.value = true
+  } catch (e) {
+    notif.value = {
+      color: 'warning',
+      title: 'Perlu Akses Administrator',
+      text: 'Gagal memperbarui timeout secara otomatis. Silakan klik kanan lalu Run as administrator pada C:\\eRaporSMK\\custom-tools\\optimize-fcgid-timeout.bat.',
+    }
+    isAlertDialogVisible.value = true
+  } finally {
+    fcgidLoading.value = false
+  }
+}
 const items = ref([])
 const total = ref(0)
 const url_dapodik = ref()
@@ -245,6 +282,7 @@ const handleKirimSemua = async () => {
 onMounted(async () => {
   if (props.isTabActive == 'Rombongan Belajar') {
     await fetchData();
+    await fetchFcgidStatus();
   }
 });
 watch(options, async () => {
@@ -270,6 +308,22 @@ watch(props, async () => {
 </script>
 <template>
   <div>
+    <VCardText v-if="fcgidStatus && fcgidStatus.config_exists && !fcgidStatus.is_optimal" class="pb-0">
+      <VAlert type="warning" variant="tonal" density="comfortable" class="d-flex flex-wrap align-center justify-space-between gap-2">
+        <span>
+          Timeout Apache saat ini masih <strong>{{ fcgidStatus.io_timeout }} detik</strong> (berisiko gagal kirim nilai pada rombel besar).
+        </span>
+        <VBtn
+          color="warning"
+          variant="flat"
+          size="small"
+          :loading="fcgidLoading"
+          @click="optimizeFcgidTimeout"
+        >
+          Optimalkan Timeout (300 dtk)
+        </VBtn>
+      </VAlert>
+    </VCardText>
     <VCardText class="d-flex flex-wrap gap-4">
       <div class="d-flex gap-2 align-center">
         <AppSelect v-model="options.itemsPerPage" :items="[
