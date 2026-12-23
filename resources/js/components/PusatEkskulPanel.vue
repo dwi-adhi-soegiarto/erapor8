@@ -32,13 +32,100 @@ const editDialog = ref(false)
 const editItem = ref(null)
 const editForm = ref({ nilai: null, deskripsi_ekskul: '' })
 
+const selectedKeys = ref([])
+const bulkDialog = ref(false)
+const savingBulk = ref(false)
+const bulkForm = ref({
+  update_nilai: true,
+  nilai: 1,
+  update_deskripsi: false,
+  deskripsi_ekskul: '',
+})
+
+const rowKey = (item) => `${item.ekstrakurikuler_id}::${item.anggota_rombel_id}`
+
+const allPageSelected = computed(() => {
+  if (!items.value.length) return false
+  return items.value.every((it) => selectedKeys.value.includes(rowKey(it)))
+})
+
+const somePageSelected = computed(() => {
+  return items.value.some((it) => selectedKeys.value.includes(rowKey(it))) && !allPageSelected.value
+})
+
+const toggleSelectAll = () => {
+  if (allPageSelected.value) {
+    const pageKeys = new Set(items.value.map(rowKey))
+    selectedKeys.value = selectedKeys.value.filter((k) => !pageKeys.has(k))
+  } else {
+    const merged = new Set(selectedKeys.value)
+    items.value.forEach((it) => merged.add(rowKey(it)))
+    selectedKeys.value = Array.from(merged)
+  }
+}
+
+const toggleRow = (item) => {
+  const key = rowKey(item)
+  if (selectedKeys.value.includes(key)) {
+    selectedKeys.value = selectedKeys.value.filter((k) => k !== key)
+  } else {
+    selectedKeys.value = [...selectedKeys.value, key]
+  }
+}
+
+const openBulkEdit = () => {
+  if (!selectedKeys.value.length) return
+  bulkForm.value = {
+    update_nilai: true,
+    nilai: 1,
+    update_deskripsi: false,
+    deskripsi_ekskul: '',
+  }
+  bulkDialog.value = true
+}
+
+const saveBulkEdit = async () => {
+  if (!selectedKeys.value.length) return
+  if (!bulkForm.value.update_nilai && !bulkForm.value.update_deskripsi) {
+    snackbar.value = { show: true, color: 'warning', text: 'Pilih minimal satu field yang akan diubah.' }
+    return
+  }
+  savingBulk.value = true
+  try {
+    const payloadItems = selectedKeys.value.map((key) => {
+      const [ekstrakurikuler_id, anggota_rombel_id] = key.split('::')
+      return { ekstrakurikuler_id, anggota_rombel_id }
+    })
+    const res = await $api('/pusat-ekskul/simpan-bulk', {
+      method: 'POST',
+      body: {
+        sekolah_id: $user.sekolah_id,
+        semester_id: $semester.semester_id,
+        items: payloadItems,
+        update_nilai: bulkForm.value.update_nilai,
+        nilai: bulkForm.value.nilai,
+        update_deskripsi: bulkForm.value.update_deskripsi,
+        deskripsi_ekskul: bulkForm.value.deskripsi_ekskul,
+      },
+    })
+    snackbar.value = { show: true, color: 'success', text: res?.message || 'Bulk update selesai.' }
+    bulkDialog.value = false
+    selectedKeys.value = []
+    await fetchData()
+  } catch (err) {
+    snackbar.value = { show: true, color: 'error', text: err?.data?.message || 'Gagal melakukan bulk update.' }
+  } finally {
+    savingBulk.value = false
+  }
+}
+
 const snackbar = ref({ show: false, color: 'success', text: '' })
 
 const predikatOptions = [
-  { title: '4 - Sangat Baik', value: 4 },
-  { title: '3 - Baik', value: 3 },
-  { title: '2 - Cukup', value: 2 },
-  { title: '1 - Kurang', value: 1 },
+  { title: '1 - Sangat Baik', value: 1 },
+  { title: '2 - Baik', value: 2 },
+  { title: '3 - Cukup', value: 3 },
+  { title: '4 - Kurang', value: 4 },
   { title: 'Kosongkan (Hapus Nilai)', value: null },
 ]
 
@@ -49,18 +136,18 @@ const statusOptions = [
 ]
 
 const predikatLabel = (val) => {
-  if (val === 4) return 'Sangat Baik'
-  if (val === 3) return 'Baik'
-  if (val === 2) return 'Cukup'
-  if (val === 1) return 'Kurang'
+  if (val === 1) return 'Sangat Baik'
+  if (val === 2) return 'Baik'
+  if (val === 3) return 'Cukup'
+  if (val === 4) return 'Kurang'
   return 'Belum'
 }
 
 const predikatColor = (val) => {
-  if (val === 4) return 'success'
-  if (val === 3) return 'info'
-  if (val === 2) return 'warning'
-  if (val === 1) return 'error'
+  if (val === 1) return 'success'
+  if (val === 2) return 'info'
+  if (val === 3) return 'warning'
+  if (val === 4) return 'error'
   return 'secondary'
 }
 
@@ -94,6 +181,7 @@ const fetchData = async () => {
 
 const onFilterChange = () => {
   pagination.value.page = 1
+  selectedKeys.value = []
   fetchData()
 }
 
@@ -189,6 +277,23 @@ onMounted(fetchData)
         <VCardTitle>Pusat Nilai Ekstrakurikuler</VCardTitle>
         <template #append>
           <div class="d-flex flex-wrap gap-2">
+            <VBtn
+              v-if="canEdit && selectedKeys.length"
+              variant="flat"
+              color="primary"
+              prepend-icon="tabler-edit"
+              @click="openBulkEdit"
+            >
+              Edit Terpilih ({{ selectedKeys.length }})
+            </VBtn>
+            <VBtn
+              v-if="canEdit && selectedKeys.length"
+              variant="tonal"
+              color="secondary"
+              @click="selectedKeys = []"
+            >
+              Batal Pilih
+            </VBtn>
             <VBtn variant="tonal" color="success" prepend-icon="tabler-file-spreadsheet" :loading="exporting" @click="onExportExcel">
               Unduh Excel
             </VBtn>
@@ -255,6 +360,13 @@ onMounted(fetchData)
       <VTable v-else density="comfortable">
         <thead>
           <tr>
+            <th v-if="canEdit" style="width: 48px;">
+              <VCheckboxBtn
+                :model-value="allPageSelected"
+                :indeterminate="somePageSelected"
+                @update:model-value="toggleSelectAll"
+              />
+            </th>
             <th>Peserta Didik</th>
             <th>Kelas</th>
             <th>Ekstrakurikuler</th>
@@ -266,6 +378,12 @@ onMounted(fetchData)
         </thead>
         <tbody>
           <tr v-for="item in items" :key="`${item.ekstrakurikuler_id}-${item.anggota_rombel_id}`">
+            <td v-if="canEdit">
+              <VCheckboxBtn
+                :model-value="selectedKeys.includes(rowKey(item))"
+                @update:model-value="toggleRow(item)"
+              />
+            </td>
             <td>
               <div class="font-weight-medium">{{ item.siswa_nama }}</div>
               <div class="text-caption text-medium-emphasis">{{ item.nisn || '-' }}</div>
@@ -286,7 +404,7 @@ onMounted(fetchData)
             </td>
           </tr>
           <tr v-if="!items.length">
-            <td :colspan="canEdit ? 7 : 6" class="text-center text-medium-emphasis py-8">
+            <td :colspan="canEdit ? 8 : 6" class="text-center text-medium-emphasis py-8">
               Tidak ada data ekstrakurikuler yang sesuai filter.
             </td>
           </tr>
@@ -335,6 +453,59 @@ onMounted(fetchData)
         <VCardText class="d-flex justify-end gap-2">
           <VBtn variant="tonal" color="secondary" @click="editDialog = false">Batal</VBtn>
           <VBtn color="primary" :loading="savingRow" @click="saveEdit">Simpan</VBtn>
+        </VCardText>
+      </VCard>
+    </VDialog>
+
+    <VDialog v-model="bulkDialog" max-width="580">
+      <VCard>
+        <VCardItem>
+          <VCardTitle>Edit Massal Nilai Ekskul</VCardTitle>
+          <VCardSubtitle>{{ selectedKeys.length }} data terpilih</VCardSubtitle>
+        </VCardItem>
+        <VDivider />
+        <VCardText>
+          <VCheckbox
+            v-model="bulkForm.update_nilai"
+            label="Ubah Predikat Nilai"
+            class="mb-1"
+            hide-details
+          />
+          <AppSelect
+            v-if="bulkForm.update_nilai"
+            v-model="bulkForm.nilai"
+            :items="predikatOptions"
+            item-title="title"
+            item-value="value"
+            label="Predikat Nilai Baru"
+            class="mb-4"
+          />
+
+          <VCheckbox
+            v-model="bulkForm.update_deskripsi"
+            label="Ubah Deskripsi Capaian"
+            class="mb-1"
+            hide-details
+          />
+          <AppTextarea
+            v-if="bulkForm.update_deskripsi"
+            v-model="bulkForm.deskripsi_ekskul"
+            label="Deskripsi Capaian Baru"
+            rows="3"
+            placeholder="Catatan perkembangan siswa di ekstrakurikuler..."
+          />
+        </VCardText>
+        <VDivider />
+        <VCardText class="d-flex justify-end gap-2">
+          <VBtn variant="tonal" color="secondary" @click="bulkDialog = false">Batal</VBtn>
+          <VBtn
+            color="primary"
+            :loading="savingBulk"
+            :disabled="!bulkForm.update_nilai && !bulkForm.update_deskripsi"
+            @click="saveBulkEdit"
+          >
+            Simpan ke {{ selectedKeys.length }} Data
+          </VBtn>
         </VCardText>
       </VCard>
     </VDialog>

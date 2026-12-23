@@ -229,4 +229,131 @@ class PusatEkskulService
             'data' => $record,
         ];
     }
+
+    public function simpanNilaiBulk(
+        string $sekolahId,
+        array $items,
+        bool $updateNilai,
+        mixed $nilai,
+        bool $updateDeskripsi,
+        ?string $deskripsi
+    ): array {
+        if (empty($items)) {
+            return [
+                'ok' => false,
+                'message' => 'Tidak ada siswa yang dipilih.',
+            ];
+        }
+
+        if (! $updateNilai && ! $updateDeskripsi) {
+            return [
+                'ok' => false,
+                'message' => 'Pilih minimal satu field yang akan diubah (Predikat atau Deskripsi).',
+            ];
+        }
+
+        $hasNilai = $nilai !== null && trim((string) $nilai) !== '';
+        if ($updateNilai && $hasNilai && (! is_numeric($nilai) || (int) $nilai < 1 || (int) $nilai > 4)) {
+            return [
+                'ok' => false,
+                'message' => 'Predikat nilai ekskul harus angka 1–4.',
+            ];
+        }
+
+        $saved = 0;
+        $deleted = 0;
+        $skipped = 0;
+        $trimmedDeskripsi = trim((string) ($deskripsi ?? ''));
+
+        DB::transaction(function () use (
+            $sekolahId,
+            $items,
+            $updateNilai,
+            $hasNilai,
+            $nilai,
+            $updateDeskripsi,
+            $trimmedDeskripsi,
+            &$saved,
+            &$deleted,
+            &$skipped
+        ) {
+            foreach ($items as $item) {
+                $ekskulId = (string) ($item['ekstrakurikuler_id'] ?? '');
+                $anggotaId = (string) ($item['anggota_rombel_id'] ?? '');
+                if ($ekskulId === '' || $anggotaId === '') {
+                    $skipped++;
+                    continue;
+                }
+
+                if ($updateNilai && ! $hasNilai) {
+                    $count = NilaiEkstrakurikuler::query()
+                        ->where('anggota_rombel_id', $anggotaId)
+                        ->where('ekstrakurikuler_id', $ekskulId)
+                        ->delete();
+                    if ($count > 0) {
+                        $deleted++;
+                    } else {
+                        $skipped++;
+                    }
+                    continue;
+                }
+
+                $existing = NilaiEkstrakurikuler::query()
+                    ->where('anggota_rombel_id', $anggotaId)
+                    ->where('sekolah_id', $sekolahId)
+                    ->where('ekstrakurikuler_id', $ekskulId)
+                    ->first();
+
+                if ($updateNilai && $hasNilai) {
+                    $payload = [
+                        'nilai' => (int) $nilai,
+                        'last_sync' => now(),
+                    ];
+                    if ($updateDeskripsi) {
+                        $payload['deskripsi_ekskul'] = $trimmedDeskripsi;
+                    } elseif (! $existing) {
+                        $payload['deskripsi_ekskul'] = '';
+                    }
+
+                    NilaiEkstrakurikuler::updateOrCreate(
+                        [
+                            'anggota_rombel_id' => $anggotaId,
+                            'sekolah_id' => $sekolahId,
+                            'ekstrakurikuler_id' => $ekskulId,
+                        ],
+                        $payload
+                    );
+                    $saved++;
+                } elseif ($updateDeskripsi) {
+                    if (! $existing) {
+                        $skipped++;
+                        continue;
+                    }
+                    $existing->deskripsi_ekskul = $trimmedDeskripsi;
+                    $existing->last_sync = now();
+                    $existing->save();
+                    $saved++;
+                }
+            }
+        });
+
+        $parts = [];
+        if ($saved > 0) {
+            $parts[] = "{$saved} diperbarui";
+        }
+        if ($deleted > 0) {
+            $parts[] = "{$deleted} dihapus";
+        }
+        if ($skipped > 0) {
+            $parts[] = "{$skipped} dilewati";
+        }
+
+        return [
+            'ok' => true,
+            'message' => 'Bulk update selesai: '.(implode(', ', $parts) ?: 'tidak ada perubahan').'.',
+            'saved' => $saved,
+            'deleted' => $deleted,
+            'skipped' => $skipped,
+        ];
+    }
 }

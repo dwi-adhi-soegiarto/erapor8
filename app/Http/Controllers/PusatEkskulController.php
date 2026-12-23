@@ -68,6 +68,39 @@ class PusatEkskulController extends Controller
         return response()->json($res, $res['ok'] ? 200 : 422);
     }
 
+    public function simpanBulk(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $semesterId = (string) ($request->input('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
+
+        if (! $this->hasRole($user, ['admin'], $semesterId)) {
+            return response()->json(['message' => 'Hanya Administrator yang dapat mengubah nilai ekstrakurikuler dari halaman ini.'], 403);
+        }
+
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:200'],
+            'items.*.ekstrakurikuler_id' => ['required', 'string'],
+            'items.*.anggota_rombel_id' => ['required', 'string'],
+            'update_nilai' => ['required', 'boolean'],
+            'nilai' => ['nullable'],
+            'update_deskripsi' => ['required', 'boolean'],
+            'deskripsi_ekskul' => ['nullable', 'string', 'max:1000'],
+            'sekolah_id' => ['nullable', 'string'],
+        ]);
+
+        $sekolahId = (string) ($validated['sekolah_id'] ?? $user?->sekolah_id);
+        $res = $this->service->simpanNilaiBulk(
+            $sekolahId,
+            $validated['items'],
+            (bool) $validated['update_nilai'],
+            $validated['nilai'] ?? null,
+            (bool) $validated['update_deskripsi'],
+            $validated['deskripsi_ekskul'] ?? null,
+        );
+
+        return response()->json($res, $res['ok'] ? 200 : 422);
+    }
+
     public function export(string $sekolah_id, string $semester_id): BinaryFileResponse
     {
         $data = $this->service->summaryAndData($sekolah_id, $semester_id);

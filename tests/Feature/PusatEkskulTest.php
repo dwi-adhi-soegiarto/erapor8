@@ -17,6 +17,7 @@ class PusatEkskulTest extends TestCase
     {
         $this->getJson('/api/pusat-ekskul')->assertStatus(401);
         $this->postJson('/api/pusat-ekskul/simpan', [])->assertStatus(401);
+        $this->postJson('/api/pusat-ekskul/simpan-bulk', [])->assertStatus(401);
     }
 
     public function test_service_summary_filter_export_and_save(): void
@@ -98,6 +99,60 @@ class PusatEkskulTest extends TestCase
             $deleted = $service->simpanNilai('sek-1', 'eks-1', 'ar-eks-2', '', '');
             $this->assertTrue($deleted['ok']);
             $this->assertSame('deleted', $deleted['action']);
+
+            // Bulk update: ubah predikat saja tanpa menimpa deskripsi yang sudah ada
+            $bulkPredikat = $service->simpanNilaiBulk(
+                'sek-1',
+                [
+                    ['ekstrakurikuler_id' => 'eks-1', 'anggota_rombel_id' => 'ar-eks-1'],
+                    ['ekstrakurikuler_id' => 'eks-1', 'anggota_rombel_id' => 'ar-eks-2'],
+                ],
+                true,
+                1,
+                false,
+                ''
+            );
+            $this->assertTrue($bulkPredikat['ok']);
+            $this->assertSame(2, $bulkPredikat['saved']);
+            $this->assertSame(
+                'Sangat aktif dalam kegiatan pramuka.',
+                DB::table('nilai_ekstrakurikuler')->where('anggota_rombel_id', 'ar-eks-1')->whereNull('deleted_at')->value('deskripsi_ekskul')
+            );
+            $this->assertSame(
+                1,
+                (int) DB::table('nilai_ekstrakurikuler')->where('anggota_rombel_id', 'ar-eks-2')->whereNull('deleted_at')->value('nilai')
+            );
+
+            // Bulk update: ubah deskripsi saja
+            $bulkDeskripsi = $service->simpanNilaiBulk(
+                'sek-1',
+                [['ekstrakurikuler_id' => 'eks-1', 'anggota_rombel_id' => 'ar-eks-2']],
+                false,
+                null,
+                true,
+                'Sangat aktif Pramuka'
+            );
+            $this->assertTrue($bulkDeskripsi['ok']);
+            $this->assertSame(1, $bulkDeskripsi['saved']);
+            $this->assertSame(
+                'Sangat aktif Pramuka',
+                DB::table('nilai_ekstrakurikuler')->where('anggota_rombel_id', 'ar-eks-2')->whereNull('deleted_at')->value('deskripsi_ekskul')
+            );
+
+            // Bulk update: hapus nilai secara massal
+            $bulkDelete = $service->simpanNilaiBulk(
+                'sek-1',
+                [['ekstrakurikuler_id' => 'eks-1', 'anggota_rombel_id' => 'ar-eks-2']],
+                true,
+                null,
+                false,
+                ''
+            );
+            $this->assertTrue($bulkDelete['ok']);
+            $this->assertSame(1, $bulkDelete['deleted']);
+            $this->assertNull(
+                DB::table('nilai_ekstrakurikuler')->where('anggota_rombel_id', 'ar-eks-2')->whereNull('deleted_at')->first()
+            );
         } finally {
             @unlink($tmpFile);
             config(['database.default' => $origConnection]);
