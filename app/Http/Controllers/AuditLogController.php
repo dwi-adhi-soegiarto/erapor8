@@ -54,7 +54,9 @@ class AuditLogController extends Controller
         }
 
         $user = $request->user();
-        $semesterId = (string) ($request->query('semester_id') ?: get_setting('semester_id', $user->sekolah_id));
+        $semesterId = (string) ($request->query('semester_id')
+            ?: get_setting('semester_id', $user->sekolah_id)
+            ?: \App\Models\Semester::where('periode_aktif', 1)->value('semester_id'));
         $result = $this->snapshotService->summaryByRombel((string) $user->sekolah_id, $semesterId);
 
         return response()->json(array_merge($result, [
@@ -70,7 +72,9 @@ class AuditLogController extends Controller
         }
 
         $user = $request->user();
-        $semesterId = (string) ($request->query('semester_id') ?: get_setting('semester_id', $user->sekolah_id));
+        $semesterId = (string) ($request->query('semester_id')
+            ?: get_setting('semester_id', $user->sekolah_id)
+            ?: \App\Models\Semester::where('periode_aktif', 1)->value('semester_id'));
         $diffs = $this->snapshotService->diffByRombel(
             (string) $user->sekolah_id,
             $semesterId,

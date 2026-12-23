@@ -256,4 +256,5 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/snapshots', [\App\Http\Controllers\AuditLogController::class, 'snapshots']);
         Route::get('/snapshots/{rombonganBelajarId}', [\App\Http\Controllers\AuditLogController::class, 'snapshotDiff']);
     });
+    Route::get('/analisis-ketuntasan', [\App\Http\Controllers\AnalisisKetuntasanController::class, 'index']);
 });

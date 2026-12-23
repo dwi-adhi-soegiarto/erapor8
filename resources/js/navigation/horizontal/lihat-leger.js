@@ -55,4 +55,11 @@ export default [
     action: 'read',
     subject: 'Administrator',
   },
+  {
+    title: 'Analisis Ketuntasan',
+    icon: { icon: 'tabler-chart-bar' },
+    to: 'analisis-ketuntasan',
+    action: 'read',
+    subject: 'Administrator',
+  },
 ]

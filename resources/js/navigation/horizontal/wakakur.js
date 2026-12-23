@@ -87,6 +87,13 @@ export default [
         subject: 'Waka',
         action: 'read',
       },
+      {
+        icon: { icon: 'tabler-hand-finger-right' },
+        title: 'Analisis Ketuntasan',
+        to: 'monitoring-analisis-ketuntasan',
+        subject: 'Waka',
+        action: 'read',
+      },
     ],
   },
 ]
