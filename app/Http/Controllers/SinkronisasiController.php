@@ -750,6 +750,18 @@ class SinkronisasiController extends Controller
                     );
                     $nilaiSuccess += $hasilPool['success'];
                     $nilaiFailed += $hasilPool['failed'];
+
+                    if ($hasilPool['success'] > 0) {
+                        app(\App\Services\DapodikSnapshotService::class)->recordBatch(
+                            (string) $user->sekolah_id,
+                            $semesterId,
+                            (string) request()->rombongan_belajar_id,
+                            $matev->pembelajaran_id ? (string) $matev->pembelajaran_id : null,
+                            (string) $matev->id_evaluasi,
+                            $params,
+                            $user->email ?? null,
+                        );
+                    }
                 } catch (\Throwable $me) {
                     $matevFailed++;
                     if (count($errors) < 10) {
@@ -788,6 +800,23 @@ class SinkronisasiController extends Controller
         if ($matevFailed > 0 || $nilaiFailed > 0) {
             $text .= ' Gagal: '.$matevFailed.' Mata Evaluasi, '.$nilaiFailed.' Nilai.';
         }
+
+        \App\Services\AuditLogService::record(
+            'kirim_nilai',
+            'kirim_nilai_dapodik',
+            'Kirim nilai kelas '.request()->nama_kelas.' (semester '.$semesterId.'): '.$matevSuccess.' matev, '.$nilaiSuccess.' nilai sukses, '.$matevSkipped.' dilewati, '.$matevFailed.' matev/'.$nilaiFailed.' nilai gagal.',
+            [
+                'rombongan_belajar_id' => request()->rombongan_belajar_id,
+                'semester_id' => $semesterId,
+                'matev_success' => $matevSuccess,
+                'matev_skipped' => $matevSkipped,
+                'matev_failed' => $matevFailed,
+                'nilai_success' => $nilaiSuccess,
+                'nilai_failed' => $nilaiFailed,
+            ],
+            (string) $user->sekolah_id,
+            $user,
+        );
 
         return response()->json([
             'color' => $color,

@@ -31,6 +31,13 @@ export default [
         action: 'read',
         subject: 'Administrator',
       },
+      {
+        title: 'Audit & Perubahan Nilai',
+        to: 'pengaturan-audit-log',
+        icon: 'clipboard-list',
+        action: 'read',
+        subject: 'Administrator',
+      },
     ],
   },
 ]

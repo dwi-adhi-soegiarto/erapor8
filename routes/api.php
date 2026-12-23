@@ -251,4 +251,9 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::get('/', [\App\Http\Controllers\SystemHealthController::class, 'index']);
         Route::get('/logs', [\App\Http\Controllers\SystemHealthController::class, 'logs']);
     });
+    Route::group(['prefix' => 'audit-log'], function () {
+        Route::get('/logs', [\App\Http\Controllers\AuditLogController::class, 'logs']);
+        Route::get('/snapshots', [\App\Http\Controllers\AuditLogController::class, 'snapshots']);
+        Route::get('/snapshots/{rombonganBelajarId}', [\App\Http\Controllers\AuditLogController::class, 'snapshotDiff']);
+    });
 });
