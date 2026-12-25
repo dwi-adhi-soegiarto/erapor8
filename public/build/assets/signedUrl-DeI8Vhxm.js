@@ -1,0 +1,1 @@
+import{$ as o}from"./api-FqDU4LrY.js";async function u(a,t={}){const n=await o("/signed-url",{method:"POST",body:{name:a,params:t}});if(!(n!=null&&n.url))throw new Error("Gagal membuat tautan unduhan bertanda tangan.");return n.url}async function i(a,t={},n="_blank"){const r=await u(a,t);return window.open(r,n),r}export{u as f,i as o};

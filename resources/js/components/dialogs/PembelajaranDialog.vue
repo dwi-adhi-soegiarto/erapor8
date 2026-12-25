@@ -119,6 +119,9 @@ const hapus = async (pembelajaran_id) => {
               <td>
                 <AppAutocomplete style="inline-size: 15.5rem;" :items="listGuru" placeholder="== Pilih Guru Pengajar =="
                   item-title="nama_lengkap" item-value="guru_id" v-model="form.guru_pengajar_id[item.pembelajaran_id]"
+                  :multiple="String(item.mata_pelajaran_id) === '800001000'"
+                  :chips="String(item.mata_pelajaran_id) === '800001000'"
+                  :closable-chips="String(item.mata_pelajaran_id) === '800001000'"
                   clearable />
               </td>
               <td>

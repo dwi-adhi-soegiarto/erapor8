@@ -34,6 +34,7 @@ declare module 'vue-router/auto-routes' {
     'monitoring-analisis-ketuntasan': RouteRecordInfo<'monitoring-analisis-ketuntasan', '/monitoring/analisis-ketuntasan', Record<never, never>, Record<never, never>>,
     'monitoring-audit-anomali': RouteRecordInfo<'monitoring-audit-anomali', '/monitoring/audit-anomali', Record<never, never>, Record<never, never>>,
     'monitoring-cetak-rapor': RouteRecordInfo<'monitoring-cetak-rapor', '/monitoring/cetak-rapor', Record<never, never>, Record<never, never>>,
+    'monitoring-kalkulator-jp-pkl': RouteRecordInfo<'monitoring-kalkulator-jp-pkl', '/monitoring/kalkulator-jp-pkl', Record<never, never>, Record<never, never>>,
     'monitoring-kesiapan-rapor': RouteRecordInfo<'monitoring-kesiapan-rapor', '/monitoring/kesiapan-rapor', Record<never, never>, Record<never, never>>,
     'monitoring-ketidakhadiran': RouteRecordInfo<'monitoring-ketidakhadiran', '/monitoring/ketidakhadiran', Record<never, never>, Record<never, never>>,
     'monitoring-nilai-ekskul': RouteRecordInfo<'monitoring-nilai-ekskul', '/monitoring/nilai-ekskul', Record<never, never>, Record<never, never>>,

@@ -66,7 +66,7 @@ class RombelController extends Controller
         } else {
             $kurikulum = 2017;
         }
-        $data = Pembelajaran::with(['guru', 'pengajar'])->where(function($query){
+        $data = Pembelajaran::with(['guru', 'pengajar', 'pengajarTambahan'])->where(function($query){
             $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
         })->orderBy('kelompok_id')->orderBy('no_urut')->orderBy('mata_pelajaran_id')->get();
         return response()->json([

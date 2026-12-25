@@ -33,6 +33,13 @@ export default [
         action: 'read',
         subject: 'Administrator',
       },
+      {
+        title: 'Kalkulator JP PKL',
+        icon: { icon: 'tabler-calculator' },
+        to: 'monitoring-kalkulator-jp-pkl',
+        action: 'read',
+        subject: 'Administrator',
+      },
     ],
   },
   {

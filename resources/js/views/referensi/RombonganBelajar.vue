@@ -149,7 +149,12 @@ const getPembelajaran = async (rombongan_belajar_id) => {
             getData.data.forEach(item => {
                 form.value.pembelajaran_id[item.pembelajaran_id] = item.pembelajaran_id
                 form.value.nama[item.pembelajaran_id] = item.nama_mata_pelajaran
-                form.value.guru_pengajar_id[item.pembelajaran_id] = item.guru_pengajar_id
+                if (String(item.mata_pelajaran_id) === '800001000') {
+                    const tambahan = Array.isArray(item.pengajar_tambahan) ? item.pengajar_tambahan.map(g => g.guru_id) : []
+                    form.value.guru_pengajar_id[item.pembelajaran_id] = [item.guru_pengajar_id, ...tambahan].filter(Boolean)
+                } else {
+                    form.value.guru_pengajar_id[item.pembelajaran_id] = item.guru_pengajar_id
+                }
                 form.value.kelompok_id[item.pembelajaran_id] = item.kelompok_id
                 form.value.no_urut[item.pembelajaran_id] = item.no_urut
             });
