@@ -329,7 +329,7 @@ class PklController extends Controller
                     $q2->where('semester_id', request()->semester_id);
                     $q2->where(function($q3){
                         $q3->where('guru_id', request()->guru_id)
-                           ->orWhere('guru_pengajar_id', request()->guru_id);
+                           ->orWhere(fn ($q4) => $q4->pengajarYangDitugaskan(request()->guru_id));
                     });
                 })->orWhere(function($q2){
                     $q2->whereHas('pembelajaran', function($q3){
@@ -395,9 +395,12 @@ class PklController extends Controller
     private function get_tp(){
         $guruIds = $this->resolvePklGuruIds(request()->guru_id, request()->semester_id);
         $data = TujuanPembelajaran::whereHas('tp_mapel', function($query) use ($guruIds){
-            $query->whereIn('guru_id', $guruIds);
-            $query->where('mata_pelajaran_id', 800001000);
-            $query->where('semester_id', request()->semester_id);
+            $query->where('mata_pelajaran_id', 800001000)
+                ->where('semester_id', request()->semester_id)
+                ->where(function ($q) use ($guruIds) {
+                    $q->whereIn('guru_id', $guruIds)
+                        ->orWhereHas('pengajarTambahan', fn ($guru) => $guru->whereKey(request()->guru_id));
+                });
         })->get();
         return $data;
     }
