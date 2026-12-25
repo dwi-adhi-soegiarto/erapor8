@@ -87,6 +87,51 @@ const fmt = (val, digits = 2) => Number(val || 0).toLocaleString('id-ID', {
   minimumFractionDigits: digits,
   maximumFractionDigits: digits,
 })
+
+const exportCsv = () => {
+  const lines = [
+    ['Perhitungan Pembagian JP Guru Mapel PKL (Panduan PKL 2024 - Lampiran 8)'],
+    [],
+    ['Parameter', 'Nilai'],
+    ['Jumlah Rombel PKL', jumlahRombel.value],
+    ['JP PKL per Rombel', jpPerRombel.value],
+    ['Total Beban JP', totalJp.value],
+    ['Jumlah Siswa PKL', jumlahSiswa.value],
+    ['Koefisien', fmt(koefisien.value)],
+    [],
+    ['Skema I - 1 Siswa Dibimbing 1 Guru'],
+    ['I.a Jumlah Siswa Bimbingan', siswaBimbingan.value],
+    ['I.a Estimasi JP Guru (Eksak)', fmt(skemaIaJp.value)],
+    ['I.a Estimasi JP Guru (Pembulatan)', Math.round(skemaIaJp.value)],
+    ['I.b Target JP Hilang', targetJpHilang.value],
+    ['I.b Siswa yang Perlu Diampu (Eksak)', fmt(skemaIbSiswa.value)],
+    ['I.b Siswa yang Perlu Diampu (Pembulatan)', Math.round(skemaIbSiswa.value)],
+    [],
+    ['Skema II - Pemetaan Otomatis', `Guru: ${jumlahGuruKelas.value}`, `Siswa: ${jumlahSiswa.value}`],
+    ['Pemetaan', 'Keterangan', 'JP per Guru (Eksak)', 'Pembulatan'],
+    ...skemaIiMapping.value.map(m => [m.label, m.catatan, fmt(m.jpPerGuru), Math.round(m.jpPerGuru)]),
+    [],
+    ['Skema II - Tabel Pembagian per Siswa'],
+    ['Pembimbing / Siswa', 'JP per Guru (Eksak)', 'Pembulatan'],
+    ...skemaIiRows.value.map(r => [`1 siswa : ${r.jumlahGuru} guru`, fmt(r.jpExact), r.jpRounded]),
+  ]
+
+  const csv = '\uFEFF' + lines
+    .map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';'))
+    .join('\r\n')
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `kalkulator-jp-pkl-${jumlahRombel.value}rombel-${jumlahSiswa.value}siswa.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+const printPdf = () => {
+  window.print()
+}
 </script>
 
 <template>
@@ -97,6 +142,28 @@ const fmt = (val, digits = 2) => Number(val || 0).toLocaleString('id-ID', {
         <VCardSubtitle>
           Mengacu pada Panduan PKL Edisi Revisi 2024 — Lampiran 8 (Skema I &amp; Skema II).
         </VCardSubtitle>
+        <template #append>
+          <div class="d-flex flex-wrap gap-2 d-print-none">
+            <VBtn
+              variant="tonal"
+              color="success"
+              size="small"
+              prepend-icon="tabler-file-spreadsheet"
+              @click="exportCsv"
+            >
+              Unduh Excel (CSV)
+            </VBtn>
+            <VBtn
+              variant="tonal"
+              color="primary"
+              size="small"
+              prepend-icon="tabler-printer"
+              @click="printPdf"
+            >
+              Cetak / PDF
+            </VBtn>
+          </div>
+        </template>
       </VCardItem>
       <VDivider />
       <VCardText>
