@@ -88,33 +88,41 @@ class RombelController extends Controller
         ]);
     }
     public function simpan_pembelajaran(){
-        /*foreach(request()->all() as $item){
-            Pembelajaran::where('pembelajaran_id', $item['pembelajaran_id'])->update([
-                'nama_mata_pelajaran' => $item['nama_mata_pelajaran'],
-                'guru_pengajar_id' => $item['guru_pengajar_id'],
-                'kelompok_id' => $item['kelompok_id'],
-                'no_urut' => $item['no_urut']
-            ]);
-        }*/
-        foreach(request()->pembelajaran_id as $pembelajaran_id){
-            Pembelajaran::where('pembelajaran_id', $pembelajaran_id)->update([
-                'nama_mata_pelajaran' => request()->nama[$pembelajaran_id],
-                'guru_pengajar_id' => request()->guru_pengajar_id[$pembelajaran_id],
-                'kelompok_id' => request()->kelompok_id[$pembelajaran_id],
-                'no_urut' => request()->no_urut[$pembelajaran_id],
-            ]);
-        }
+        $ids = request()->pembelajaran_id ?? [];
+        \Illuminate\Support\Facades\DB::transaction(function () use ($ids) {
+            $rows = Pembelajaran::whereIn('pembelajaran_id', $ids)->lockForUpdate()->get();
+            foreach ($rows as $row) {
+                $id = $row->getKey();
+                $pilihan = request()->guru_pengajar_id[$id] ?? null;
+                $pkl = (string) $row->mata_pelajaran_id === Pembelajaran::MAPEL_PKL;
+                abort_if(!$pkl && is_array($pilihan), 422, 'Hanya PKL yang dapat memiliki beberapa guru.');
+                $guru = array_values(array_filter(array_unique(\Illuminate\Support\Arr::wrap($pilihan))));
+                $row->update([
+                    'nama_mata_pelajaran' => request()->nama[$id],
+                    'guru_pengajar_id' => array_shift($guru),
+                    'kelompok_id' => request()->kelompok_id[$id],
+                    'no_urut' => request()->no_urut[$id],
+                ]);
+                if ($pkl) {
+                    $row->pengajarTambahan()->sync($guru);
+                }
+            }
+        });
         $data = [
             'request' => request()->all(),
         ];
         return response()->json($data);
     }
     public function hapus_pembelajaran(){
-        Pembelajaran::where('pembelajaran_id', request()->pembelajaran_id)->update([
-            'guru_pengajar_id' => NULL,
-            'kelompok_id' => NULL,
-            'no_urut' => NULL
-        ]);
+        \Illuminate\Support\Facades\DB::transaction(function () {
+            $row = Pembelajaran::lockForUpdate()->findOrFail(request()->pembelajaran_id);
+            $row->update([
+                'guru_pengajar_id' => NULL,
+                'kelompok_id' => NULL,
+                'no_urut' => NULL,
+            ]);
+            $row->pengajarTambahan()->detach();
+        });
     }
     /**
      * Hapus rombel MATPEL PILIHAN (jenis_rombel 16) — mis. rombel ganda karena dibuat ulang di Dapodik.
