@@ -116,8 +116,15 @@ const exportCsv = () => {
     ...skemaIiRows.value.map(r => [`1 siswa : ${r.jumlahGuru} guru`, fmt(r.jpExact), r.jpRounded]),
   ]
 
+  const csvCell = cell => {
+    const str = String(cell ?? '')
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
+
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+
   const csv = '\uFEFF' + lines
-    .map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';'))
+    .map(row => row.map(csvCell).join(';'))
     .join('\r\n')
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })

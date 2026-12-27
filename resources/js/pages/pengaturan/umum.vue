@@ -44,7 +44,65 @@ const isPrivateIpHost = computed(() => {
   const host = window.location.hostname
   return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)
 })
+const syncTokenHasToken = ref(false)
+const syncTokenLoading = ref(false)
+const syncTokenGenerated = ref('')
+const syncTokenMessage = ref('')
+const fetchSyncTokenStatus = async () => {
+  try {
+    const res = await $api('/setting/sync-token/status', {
+      query: { semester_id: $semester.semester_id },
+    })
+    syncTokenHasToken.value = Boolean(res?.has_token)
+  } catch {
+    syncTokenHasToken.value = false
+  }
+}
+const generateSyncToken = async () => {
+  syncTokenLoading.value = true
+  syncTokenMessage.value = ''
+  try {
+    const res = await $api('/setting/sync-token/generate', {
+      method: 'POST',
+      body: { semester_id: $semester.semester_id },
+    })
+    syncTokenHasToken.value = Boolean(res?.has_token)
+    syncTokenGenerated.value = res?.token || ''
+    syncTokenMessage.value = res?.message || 'Token berhasil dibuat.'
+  } catch {
+    syncTokenMessage.value = 'Gagal membuat token keamanan.'
+  } finally {
+    syncTokenLoading.value = false
+  }
+}
+const clearSyncToken = async () => {
+  syncTokenLoading.value = true
+  syncTokenMessage.value = ''
+  try {
+    const res = await $api('/setting/sync-token/clear', {
+      method: 'POST',
+      body: { semester_id: $semester.semester_id },
+    })
+    syncTokenHasToken.value = Boolean(res?.has_token)
+    syncTokenGenerated.value = ''
+    syncTokenMessage.value = res?.message || 'Token keamanan dihapus.'
+  } catch {
+    syncTokenMessage.value = 'Gagal menghapus token keamanan.'
+  } finally {
+    syncTokenLoading.value = false
+  }
+}
+const copySyncToken = async () => {
+  if (!syncTokenGenerated.value) return
+  try {
+    await navigator.clipboard.writeText(syncTokenGenerated.value)
+    syncTokenMessage.value = 'Token disalin ke clipboard.'
+  } catch {
+    syncTokenMessage.value = 'Silakan salin token secara manual.'
+  }
+}
 onMounted(async () => {
+  await fetchSyncTokenStatus()
   await fetchData();
 });
 const data_semester = ref([])
@@ -396,6 +454,35 @@ const resetSetting = async (data, perSekolah = false, perTahun = false) => {
             </VCol>
           </VRow>
         </VForm>
+      </VCardText>
+    </VCard>
+    <VCard class="mt-4" title="Token Keamanan Synchronizer (Opsional)">
+      <VDivider />
+      <VCardText>
+        <div class="d-flex flex-wrap align-center gap-3 mb-3">
+          <VChip :color="syncTokenHasToken ? 'success' : 'secondary'" size="small" variant="tonal">
+            {{ syncTokenHasToken ? 'Token Aktif' : 'Belum Diatur (Mode Kompatibel)' }}
+          </VChip>
+          <span class="text-body-2 text-medium-emphasis">
+            Saat token aktif, Synchronizer wajib mengirim header <code>X-Sync-Token</code> yang cocok.
+          </span>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <VBtn color="primary" :loading="syncTokenLoading" @click="generateSyncToken">
+            {{ syncTokenHasToken ? 'Putar Ulang Token' : 'Buat Token' }}
+          </VBtn>
+          <VBtn v-if="syncTokenHasToken" color="error" variant="tonal" :loading="syncTokenLoading" @click="clearSyncToken">
+            Hapus Token
+          </VBtn>
+        </div>
+        <VAlert v-if="syncTokenGenerated" type="warning" variant="tonal" class="mb-2">
+          <div class="text-caption mb-1">Salin token ini sekarang ke aplikasi Synchronizer (hanya tampil sekali):</div>
+          <div class="d-flex flex-wrap align-center gap-2">
+            <code class="text-body-2" style="word-break: break-all;">{{ syncTokenGenerated }}</code>
+            <VBtn size="small" variant="text" @click="copySyncToken">Salin</VBtn>
+          </div>
+        </VAlert>
+        <div v-if="syncTokenMessage" class="text-caption text-medium-emphasis">{{ syncTokenMessage }}</div>
       </VCardText>
     </VCard>
     <AlertDialog v-model:isDialogVisible="isAlertDialogVisible" :confirm-color="notif.color"

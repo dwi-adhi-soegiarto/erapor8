@@ -43,16 +43,25 @@ const onSubmit = async () => {
 const loadings = ref([])
 const hapus = async (pembelajaran_id) => {
   loadings.value[pembelajaran_id] = true
-  await $api('/referensi/rombongan-belajar/hapus-pembelajaran', {
-    method: 'POST',
-    body: {
-      pembelajaran_id: pembelajaran_id
-    },
-    onResponse() {
-      loadings.value[pembelajaran_id] = false
-      emit('refresh')
-    }
-  })
+  try {
+    await $api('/referensi/rombongan-belajar/hapus-pembelajaran', {
+      method: 'POST',
+      body: {
+        pembelajaran_id: pembelajaran_id,
+        semester_id: $semester.semester_id,
+      },
+      onResponse({ response }) {
+        emit('refresh', {
+          ok: response.ok,
+          text: response.ok ? null : (response._data?.text || response._data?.message || `Pembelajaran gagal dihapus (kode ${response.status})`),
+        })
+      }
+    })
+  } catch (error) {
+    console.error(error)
+  } finally {
+    loadings.value[pembelajaran_id] = false
+  }
 }
 </script>
 

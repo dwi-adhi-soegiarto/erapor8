@@ -40,7 +40,7 @@ Route::group(['prefix' => 'auth'], function () {
     });
 });
 Route::group(['prefix' => 'sinkronisasi'], function () {
-    Route::post('/synchronizer', [SinkronisasiController::class, 'synchronizer'])->middleware('auth.apikey');
+    Route::post('/synchronizer', [SinkronisasiController::class, 'synchronizer'])->middleware(['auth.apikey', 'throttle:120,1']);
     Route::post('/register', [SinkronisasiController::class, 'register']);
 });
 Route::group(['middleware' => 'auth:sanctum'], function () {
@@ -96,6 +96,9 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
         Route::post('/upload-restore', [SettingController::class, 'upload_restore']);
         Route::post('/hapus-file', [SettingController::class, 'hapus_file']);
         Route::post('/status-penilaian', [SettingController::class, 'status_penilaian']);
+        Route::get('/sync-token/status', [SettingController::class, 'sync_token_status']);
+        Route::post('/sync-token/generate', [SettingController::class, 'generate_sync_token']);
+        Route::post('/sync-token/clear', [SettingController::class, 'clear_sync_token']);
     });
     Route::group(['prefix' => 'referensi'], function () {
         Route::group(['prefix' => 'ptk'], function () {

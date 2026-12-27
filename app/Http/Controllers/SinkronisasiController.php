@@ -1138,7 +1138,13 @@ class SinkronisasiController extends Controller
         $payload = $raw ? array_to_object($raw) : null;
         $apiKey = request()->header('X-Api-Key');
 
-        if (!$payload || empty($payload->sekolah_id) || empty($payload->npsn) || $apiKey !== $payload->sekolah_id) {
+        if (
+            !$payload
+            || empty($payload->sekolah_id)
+            || empty($payload->npsn)
+            || !is_string($apiKey)
+            || !hash_equals((string) $payload->sekolah_id, $apiKey)
+        ) {
             return [null, null, response()->json([
                 'success' => false,
                 'message' => 'Akses ditolak: sekolah_id tidak cocok dengan X-Api-Key.',
@@ -1154,6 +1160,18 @@ class SinkronisasiController extends Controller
                 'success' => false,
                 'message' => 'Sekolah dengan NPSN tersebut tidak ditemukan di e-Rapor.',
             ], 404)];
+        }
+
+        // Phase 1 dual-mode: enforce X-Sync-Token only when a school has configured synchronizer_api_token_hash.
+        $storedTokenHash = trim((string) get_setting('synchronizer_api_token_hash', $sekolah->sekolah_id));
+        if ($storedTokenHash !== '') {
+            $syncToken = request()->header('X-Sync-Token');
+            if (!is_string($syncToken) || trim($syncToken) === '' || !hash_equals($storedTokenHash, hash('sha256', trim($syncToken)))) {
+                return [null, null, response()->json([
+                    'success' => false,
+                    'message' => 'Akses ditolak: X-Sync-Token tidak valid atau belum diisi.',
+                ], 403)];
+            }
         }
 
         return [$payload, $sekolah, null];
@@ -1390,7 +1408,7 @@ class SinkronisasiController extends Controller
 
         return response()->json([
             'success' => true,
-            'patch_version' => '2026-12-14',
+            'patch_version' => '2026-12-22',
             'file_mtime' => $mtime !== false ? date('c', $mtime) : null,
             'file_sha256_short' => is_string($sha256) ? substr($sha256, 0, 12) : null,
             'opcache_enabled' => $opcacheEnabled,
@@ -1403,6 +1421,7 @@ class SinkronisasiController extends Controller
                 'export_nilai_rombel',
                 'mark_matev_terkirim',
                 'nullable_pembelajaran_guru',
+                'sync_api_token',
             ],
         ]);
     }

@@ -29,19 +29,31 @@ class PklController extends Controller
             ->when($rombonganBelajarId, function ($query) use ($rombonganBelajarId) {
                 $query->where('rombongan_belajar_id', $rombonganBelajarId);
             })
-            ->where('guru_pengajar_id', $guruId)
+            ->where(function ($query) use ($guruId) {
+                $query->where('guru_pengajar_id', $guruId)
+                    ->orWhereHas('pengajarTambahan', fn ($q) => $q->whereKey($guruId));
+            })
             ->pluck('guru_id')
             ->filter()
             ->all();
 
         return array_values(array_unique(array_merge([$guruId], $dapodikGuruIds)));
     }
-    private function resolveEffectivePklGuruId($guruId, $semesterId, $rombonganBelajarId)
+    private function resolveEffectivePklGuruId($guruId, $semesterId, $rombonganBelajarId, $sekolahId = null)
     {
+        $sekolahId = $sekolahId ?: request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return $guruId;
+        }
         $dapodikGuruId = Pembelajaran::where('mata_pelajaran_id', 800001000)
-            ->where('guru_pengajar_id', $guruId)
+            ->where('sekolah_id', $sekolahId)
+            ->where(function ($query) use ($guruId) {
+                $query->where('guru_pengajar_id', $guruId)
+                    ->orWhereHas('pengajarTambahan', fn ($q) => $q->whereKey($guruId));
+            })
             ->where('semester_id', $semesterId)
             ->where('rombongan_belajar_id', $rombonganBelajarId)
+            ->orderBy('pembelajaran_id')
             ->value('guru_id');
 
         return $dapodikGuruId ?: $guruId;
@@ -57,6 +69,7 @@ class PklController extends Controller
             })
             ->where(function ($query) use ($guruId) {
                 $query->where('guru_pengajar_id', $guruId)
+                    ->orWhereHas('pengajarTambahan', fn ($q) => $q->whereKey($guruId))
                     ->orWhere(function ($q) use ($guruId) {
                         $q->where('guru_id', $guruId)
                             ->where(function ($q2) {
@@ -197,12 +210,25 @@ class PklController extends Controller
         });
     }
     public function index(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses data PKL.',
+            ], 403);
+        }
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id);
         $guruIds = $scope['guru_ids'];
-        $data = PraktikKerjaLapangan::where(function($query) use ($scope){
+        $allowedSorts = ['created_at', 'updated_at', 'tanggal_mulai', 'tanggal_selesai', 'instruktur'];
+        $sortAliases = ['tanggal_mulai_str' => 'tanggal_mulai', 'tanggal_selesai_str' => 'tanggal_selesai'];
+        $rawSort = $sortAliases[request()->sortby] ?? request()->sortby;
+        $sortBy = in_array($rawSort, $allowedSorts, true) ? $rawSort : 'created_at';
+        $sortDir = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
+        $data = PraktikKerjaLapangan::where(function($query) use ($scope, $sekolahId){
             $this->applyEffectivePklScope($query, $scope);
             $query->where('semester_id', request()->semester_id);
-            $query->where('sekolah_id', request()->sekolah_id);
+            $query->where('sekolah_id', $sekolahId);
         })->with([
             'rombongan_belajar' => function($query) use ($guruIds){
                 $query->withCount([
@@ -218,17 +244,20 @@ class PklController extends Controller
                 ]);
             },
             'akt_pd.dudi'
-        ])->withCount('pd_pkl')->orderBy(request()->sortby, request()->sortbydesc)
+        ])->withCount('pd_pkl')->orderBy($sortBy, $sortDir)
         ->when(request()->q, function($query){
-            $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('wali_kelas', function($query){
-                $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('jurusan_sp', function($query){
-                $query->where('nama_jurusan_sp', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('kurikulum', function($query){
-                $query->where('nama_kurikulum', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(instruktur) LIKE ?', [$needle]);
+                $search->orWhereHas('rombongan_belajar', function($query) use ($needle){
+                    $query->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                });
+                $search->orWhereHas('akt_pd', function($query) use ($needle){
+                    $query->whereRaw('LOWER(judul_akt_pd) LIKE ?', [$needle])
+                        ->orWhereHas('dudi', function($dudiQuery) use ($needle){
+                            $dudiQuery->whereRaw('LOWER(dudi.nama) LIKE ?', [$needle]);
+                        });
+                });
             });
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);
@@ -256,9 +285,28 @@ class PklController extends Controller
         );
         $insert = 0;
         if(request()->tp_id){
-            $effectiveGuruId = $this->resolveEffectivePklGuruId(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
+            $user = request()->user();
+            $sekolahId = $user?->sekolah_id;
+            if (!$sekolahId) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Anda tidak berhak menyimpan perencanaan PKL.',
+                ], 403);
+            }
+            $rombelValid = RombonganBelajar::where('sekolah_id', $sekolahId)
+                ->where('rombongan_belajar_id', request()->rombongan_belajar_id)
+                ->exists();
+            if (!$rombelValid) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Rombongan belajar tidak ditemukan.',
+                ], 404);
+            }
+            $effectiveGuruId = $this->resolveEffectivePklGuruId(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id, $sekolahId);
             $pkl = PraktikKerjaLapangan::create([
-                'sekolah_id' => request()->sekolah_id,
+                'sekolah_id' => $sekolahId,
                 'guru_id' => $effectiveGuruId,
                 'rombongan_belajar_id' => request()->rombongan_belajar_id,
                 'akt_pd_id' => request()->akt_pd_id,
@@ -313,16 +361,18 @@ class PklController extends Controller
         return response()->json($data);
     }
     private function get_rombel(){
-        $data = RombonganBelajar::where(function($query){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return collect();
+        }
+        $data = RombonganBelajar::where(function($query) use ($sekolahId){
             if(request()->tingkat){
                 $query->where('tingkat', request()->tingkat);
             }
             if(request()->semester_id){
                 $query->where('semester_id', request()->semester_id);
             }
-            if(request()->sekolah_id){
-                $query->where('sekolah_id', request()->sekolah_id);
-            }
+            $query->where('sekolah_id', $sekolahId);
             $query->where(function($q){
                 $q->whereHas('pembelajaran', function($q2){
                     $q2->where('mata_pelajaran_id', 800001000);
@@ -346,7 +396,11 @@ class PklController extends Controller
     }
     private function hasStrictAktPdMatch(array $scope): bool
     {
-        return AktPd::where('sekolah_id', request()->sekolah_id)
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return false;
+        }
+        return AktPd::where('sekolah_id', $sekolahId)
             ->whereHas('anggota_akt_pd', function ($query) {
                 $query->whereHas('anggota_rombel', function ($query) {
                     $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
@@ -358,11 +412,15 @@ class PklController extends Controller
             ->exists();
     }
     private function get_dudi(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return collect();
+        }
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
         $ignoreJudulFilter = collect($scope['groups'])->contains('filter_by_judul', true)
             && !$this->hasStrictAktPdMatch($scope);
-        $data = Dudi::where(function($query) use ($scope, $ignoreJudulFilter){
-            $query->where('sekolah_id', request()->sekolah_id);
+        $data = Dudi::where(function($query) use ($scope, $ignoreJudulFilter, $sekolahId){
+            $query->where('sekolah_id', $sekolahId);
             $query->whereHas('akt_pd', function($query) use ($scope, $ignoreJudulFilter){
                 $query->whereHas('anggota_akt_pd', function($query){
                     $query->whereHas('anggota_rombel', function($query){
@@ -375,11 +433,15 @@ class PklController extends Controller
         return $data;
     }
     private function get_akt_pd(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return collect();
+        }
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
         $ignoreJudulFilter = collect($scope['groups'])->contains('filter_by_judul', true)
             && !$this->hasStrictAktPdMatch($scope);
-        $data = AktPd::where(function($query) use ($scope, $ignoreJudulFilter){
-            $query->where('sekolah_id', request()->sekolah_id);
+        $data = AktPd::where(function($query) use ($scope, $ignoreJudulFilter, $sekolahId){
+            $query->where('sekolah_id', $sekolahId);
             $query->whereHas('dudi', function($query){
                 $query->where('mou.dudi_id', request()->dudi_id);
             });
@@ -405,7 +467,17 @@ class PklController extends Controller
         return $data;
     }
     public function get_detil(){
-        $data = PraktikKerjaLapangan::with(['rombongan_belajar', 'tp_pkl'])->find(request()->pkl_id);
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses perencanaan PKL.',
+            ], 403);
+        }
+        $data = PraktikKerjaLapangan::with(['rombongan_belajar', 'tp_pkl'])
+            ->where('sekolah_id', $sekolahId)
+            ->find(request()->pkl_id);
         if ($data) {
             $activeDapodikIds = AnggotaAktPd::where('akt_pd_id', $data->akt_pd_id)
                 ->pluck('peserta_didik_id')
@@ -464,9 +536,30 @@ class PklController extends Controller
     public function save(){
         $insert = 0;
         $text = 'Rencana Penilaian PKL';
+        $user = request()->user();
+        $sekolahId = $user?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengubah perencanaan PKL.',
+            ], 403);
+        }
+        if (in_array(request()->aksi, ['nilai', 'absen', 'hapus-pd', 'sync-pd', 'hapus', 'edit'], true)) {
+            $pklExists = PraktikKerjaLapangan::where('sekolah_id', $sekolahId)
+                ->where('pkl_id', request()->pkl_id)
+                ->exists();
+            if (!$pklExists) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Data perencanaan PKL tidak ditemukan.',
+                ], 404);
+            }
+        }
         if(request()->aksi == 'nilai'){
             $text = 'Nilai PKL';
-            foreach(request()->nilai as $uuid => $nilai){
+            foreach((is_array(request()->nilai) ? request()->nilai : []) as $uuid => $nilai){
                 $segments = Str::of($uuid)->split('/[\s#]+/');
                 $peserta_didik_id = $segments->last();
                 $tp_id = $segments->first();
@@ -491,7 +584,7 @@ class PklController extends Controller
                 );
                 $insert++;
             }
-            foreach(request()->catatan as $peserta_didik_id => $catatan){
+            foreach((is_array(request()->catatan) ? request()->catatan : []) as $peserta_didik_id => $catatan){
                 $find = PdPkl::where('peserta_didik_id', $peserta_didik_id)->where('pkl_id', request()->pkl_id)->first();
                 if($find){
                     $find->catatan = $catatan;
@@ -500,7 +593,7 @@ class PklController extends Controller
             }
         } elseif(request()->aksi == 'absen'){
             $text = 'Absensi PKL';
-            foreach(request()->peserta_didik_id as $peserta_didik_id){
+            foreach((is_array(request()->peserta_didik_id) ? request()->peserta_didik_id : []) as $peserta_didik_id){
                 AbsensiPkl::updateOrCreate(
                     [
                         'peserta_didik_id' => $peserta_didik_id,
@@ -621,10 +714,20 @@ class PklController extends Controller
             );
         }
         if(request()->aksi == 'add'){
-            if(request()->tp_id){
-                $effectiveGuruId = $this->resolveEffectivePklGuruId(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
+            $rombelValid = RombonganBelajar::where('sekolah_id', $sekolahId)
+                ->where('rombongan_belajar_id', request()->rombongan_belajar_id)
+                ->exists();
+            if (!$rombelValid) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Rombongan belajar tidak ditemukan.',
+                ], 404);
+            }
+            if(is_array(request()->tp_id) && !empty(request()->tp_id)){
+                $effectiveGuruId = $this->resolveEffectivePklGuruId(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id, $sekolahId);
                 $pkl = PraktikKerjaLapangan::create([
-                    'sekolah_id' => request()->sekolah_id,
+                    'sekolah_id' => $sekolahId,
                     'guru_id' => $effectiveGuruId,
                     'rombongan_belajar_id' => request()->rombongan_belajar_id,
                     'akt_pd_id' => request()->akt_pd_id,
@@ -653,7 +756,26 @@ class PklController extends Controller
             }
         }
         if(request()->aksi == 'edit'){
-            $pkl = PraktikKerjaLapangan::find(request()->pkl_id);
+            $rombelValid = RombonganBelajar::where('sekolah_id', $sekolahId)
+                ->where('rombongan_belajar_id', request()->rombongan_belajar_id)
+                ->exists();
+            if (!$rombelValid) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Rombongan belajar tidak ditemukan.',
+                ], 404);
+            }
+            $pkl = PraktikKerjaLapangan::where('sekolah_id', $sekolahId)->find(request()->pkl_id);
+            if (!$pkl) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Data perencanaan PKL tidak ditemukan.',
+                ], 404);
+            }
+            $hasTpInput = array_key_exists('tp_id', request()->all());
+            $tpIds = $hasTpInput && is_array(request()->tp_id) ? request()->tp_id : [];
             $pkl->rombongan_belajar_id = request()->rombongan_belajar_id;
             $pkl->akt_pd_id = request()->akt_pd_id;
             $pkl->tanggal_mulai = request()->tanggal_mulai;
@@ -662,14 +784,16 @@ class PklController extends Controller
             $pkl->instruktur = request()->instruktur;
             $pkl->nip = request()->nip;
             $pkl->save();
-            foreach(request()->tp_id as $tp_id){
-                TpPkl::updateOrCreate([
-                    'tp_id' => $tp_id,
-                    'pkl_id' => $pkl->pkl_id,
-                ]);
-                $insert++;
+            if ($hasTpInput) {
+                foreach($tpIds as $tp_id){
+                    TpPkl::updateOrCreate([
+                        'tp_id' => $tp_id,
+                        'pkl_id' => $pkl->pkl_id,
+                    ]);
+                    $insert++;
+                }
+                TpPkl::where('pkl_id', request()->pkl_id)->whereNotIn('tp_id', $tpIds)->delete();
             }
-            TpPkl::where('pkl_id', request()->pkl_id)->whereNotIn('tp_id', request()->tp_id)->delete();
             $anggota_akt_pd = AnggotaAktPd::whereHas('anggota_rombel', function($query){
                 $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
             })->where('akt_pd_id', request()->akt_pd_id)->get();
@@ -681,7 +805,9 @@ class PklController extends Controller
                     'pkl_id' => $pkl->pkl_id,
                 ]);
             }
-            PdPkl::where('pkl_id', request()->pkl_id)->whereNotIn('peserta_didik_id', $peserta_didik_id)->delete();
+            if (!empty($peserta_didik_id)) {
+                PdPkl::where('pkl_id', request()->pkl_id)->whereNotIn('peserta_didik_id', $peserta_didik_id)->delete();
+            }
         }
         if($insert){
             $data = [
@@ -699,14 +825,41 @@ class PklController extends Controller
         return response()->json($data);
     }
     public function get_pkl(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses perencanaan PKL.',
+            ], 403);
+        }
         $scope = $this->resolveEffectivePklScope(request()->guru_id, request()->semester_id, request()->rombongan_belajar_id);
-        $data = PraktikKerjaLapangan::where(function($query) use ($scope){
+        $data = PraktikKerjaLapangan::where(function($query) use ($scope, $sekolahId){
             $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
+            $query->where('sekolah_id', $sekolahId);
             $this->applyEffectivePklScope($query, $scope);
         })->orderBy('created_at')->get();
         return $data;
     }
     public function get_siswa(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses data siswa PKL.',
+            ], 403);
+        }
+        $pklExists = PraktikKerjaLapangan::where('sekolah_id', $sekolahId)
+            ->where('pkl_id', request()->pkl_id)
+            ->exists();
+        if (!$pklExists) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Data perencanaan PKL tidak ditemukan.',
+            ], 404);
+        }
         $data = [
             'siswa' => PesertaDidik::select('peserta_didik_id', 'nama', 'nisn', 'photo')->withWhereHas('pd_pkl', function($query){
                 $query->where('pkl_id', request()->pkl_id);

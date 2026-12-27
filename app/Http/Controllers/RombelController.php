@@ -20,6 +20,17 @@ use Illuminate\Support\Facades\Log;
 class RombelController extends Controller
 {
     public function index(){
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses data rombongan belajar.',
+            ], 403);
+        }
+        $allowedSorts = ['nama', 'tingkat', 'created_at', 'updated_at'];
+        $sortBy = in_array(request()->sortby, $allowedSorts, true) ? request()->sortby : 'nama';
+        $sortDir = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
         $data = RombonganBelajar::where($this->kondisi())->with([
             'wali_kelas' => function($query){
                 $query->select('guru_id', 'nama', 'email', 'gelar_depan', 'gelar_belakang', 'photo');
@@ -31,36 +42,52 @@ class RombelController extends Controller
                 $query->select('kurikulum_id', 'nama_kurikulum');
             },
         ])
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy($sortBy, $sortDir)
         ->orderBy('nama')
         ->when(request()->q, function($query){
-            $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            $query->where($this->kondisi());
-            $query->orWhereHas('wali_kelas', function($query){
-                $query->where('nama', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                $search->orWhereHas('wali_kelas', function($query) use ($needle){
+                    $query->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                });
+                $search->orWhereHas('jurusan_sp', function($query) use ($needle){
+                    $query->whereRaw('LOWER(nama_jurusan_sp) LIKE ?', [$needle]);
+                });
+                $search->orWhereHas('kurikulum', function($query) use ($needle){
+                    $query->whereRaw('LOWER(nama_kurikulum) LIKE ?', [$needle]);
+                });
             });
-            $query->where($this->kondisi());
-            $query->orWhereHas('jurusan_sp', function($query){
-                $query->where('nama_jurusan_sp', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->where($this->kondisi());
-            $query->orWhereHas('kurikulum', function($query){
-                $query->where('nama_kurikulum', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->where($this->kondisi());
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);
     }
     private function kondisi(){
         return function($query){
+            $sekolahId = request()->user()?->sekolah_id;
             $query->where('jenis_rombel', request()->jenis_rombel);
             $query->where('semester_id', request()->semester_id);
-            $query->where('sekolah_id', request()->sekolah_id);
+            $query->where('sekolah_id', $sekolahId);
         };
     }
     public function pembelajaran(){
-        $rombel = RombonganBelajar::find(request()->rombongan_belajar_id);
-        $merdeka = Str::of($rombel->kurikulum->nama_kurikulum)->contains('Merdeka');
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses pembelajaran rombel.',
+            ], 403);
+        }
+        $rombel = RombonganBelajar::where('sekolah_id', $sekolahId)
+            ->find(request()->rombongan_belajar_id);
+        if(!$rombel){
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Rombongan belajar tidak ditemukan.',
+            ], 404);
+        }
+        $merdeka = Str::of((string) $rombel->kurikulum?->nama_kurikulum)->contains('Merdeka');
         if($merdeka){
             $kurikulum = 2022;
         } else {
@@ -71,8 +98,8 @@ class RombelController extends Controller
         })->orderBy('kelompok_id')->orderBy('no_urut')->orderBy('mata_pelajaran_id')->get();
         return response()->json([
             'data' => $data,
-            'guru' => Ptk::where(function($query){
-                $query->where('sekolah_id', request()->sekolah_id);
+            'guru' => Ptk::where(function($query) use ($sekolahId){
+                $query->where('sekolah_id', $sekolahId);
                 $query->whereDoesntHave('ptk_keluar', function($query){
                     $query->where('semester_id', request()->semester_id);
                 });
@@ -88,34 +115,122 @@ class RombelController extends Controller
         ]);
     }
     public function simpan_pembelajaran(){
-        $ids = request()->pembelajaran_id ?? [];
-        \Illuminate\Support\Facades\DB::transaction(function () use ($ids) {
-            $rows = Pembelajaran::whereIn('pembelajaran_id', $ids)->lockForUpdate()->get();
+        $user = request()->user();
+        if (!$user) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengubah pembelajaran rombel.',
+            ], 403);
+        }
+        $ids = collect(Arr::wrap(request()->pembelajaran_id))
+            ->filter(fn ($id) => is_string($id) && $id !== '')
+            ->unique()
+            ->values()
+            ->all();
+        if (empty($ids)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Daftar pembelajaran tidak boleh kosong.',
+            ], 422);
+        }
+        $forbidden = false;
+        \Illuminate\Support\Facades\DB::transaction(function () use ($ids, $user, &$forbidden) {
+            $rows = Pembelajaran::whereIn('pembelajaran_id', $ids)
+                ->where('sekolah_id', $user->sekolah_id)
+                ->lockForUpdate()
+                ->get();
+            if ($rows->count() !== count($ids)) {
+                $forbidden = true;
+                return;
+            }
+            $semesterIds = $rows->pluck('semester_id')->filter()->unique()->values()->all();
+            if (empty($semesterIds)) {
+                $semester = Semester::find(request()->semester_id);
+                if (!$semester || !$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+                    $forbidden = true;
+                    return;
+                }
+            } else {
+                $semesters = Semester::whereIn('semester_id', $semesterIds)->get()->keyBy('semester_id');
+                foreach ($semesterIds as $semesterId) {
+                    $semester = $semesters->get($semesterId);
+                    if (!$semester || !$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+                        $forbidden = true;
+                        return;
+                    }
+                }
+            }
+            $namaInput = Arr::wrap(request()->nama);
+            $guruInput = Arr::wrap(request()->guru_pengajar_id);
+            $kelompokInput = Arr::wrap(request()->kelompok_id);
+            $noUrutInput = Arr::wrap(request()->no_urut);
             foreach ($rows as $row) {
                 $id = $row->getKey();
-                $pilihan = request()->guru_pengajar_id[$id] ?? null;
+                $hasGuruInput = array_key_exists($id, $guruInput);
+                $pilihan = $hasGuruInput ? $guruInput[$id] : null;
                 $pkl = (string) $row->mata_pelajaran_id === Pembelajaran::MAPEL_PKL;
                 abort_if(!$pkl && is_array($pilihan), 422, 'Hanya PKL yang dapat memiliki beberapa guru.');
-                $guru = array_values(array_filter(array_unique(\Illuminate\Support\Arr::wrap($pilihan))));
-                $row->update([
-                    'nama_mata_pelajaran' => request()->nama[$id],
-                    'guru_pengajar_id' => array_shift($guru),
-                    'kelompok_id' => request()->kelompok_id[$id],
-                    'no_urut' => request()->no_urut[$id],
-                ]);
-                if ($pkl) {
+                $payload = [
+                    'nama_mata_pelajaran' => array_key_exists($id, $namaInput) && $namaInput[$id] !== null
+                        ? $namaInput[$id]
+                        : $row->nama_mata_pelajaran,
+                    'kelompok_id' => array_key_exists($id, $kelompokInput) ? $kelompokInput[$id] : $row->kelompok_id,
+                    'no_urut' => array_key_exists($id, $noUrutInput) ? $noUrutInput[$id] : $row->no_urut,
+                ];
+                $guru = [];
+                if ($hasGuruInput) {
+                    $guru = collect(Arr::wrap($pilihan))
+                        ->filter(fn ($g) => is_string($g) && Str::isUuid($g))
+                        ->unique()
+                        ->values()
+                        ->all();
+                    if (!empty($guru)) {
+                        $validGuruCount = Ptk::where('sekolah_id', $user->sekolah_id)
+                            ->whereIn('guru_id', $guru)
+                            ->count();
+                        abort_if($validGuruCount !== count($guru), 422, 'Guru pengajar tidak ditemukan pada sekolah ini.');
+                    }
+                    $payload['guru_pengajar_id'] = array_shift($guru);
+                }
+                $row->update($payload);
+                if ($pkl && $hasGuruInput) {
                     $row->pengajarTambahan()->sync($guru);
                 }
             }
         });
+        if ($forbidden) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengubah pembelajaran rombel.',
+            ], 403);
+        }
         $data = [
             'request' => request()->all(),
         ];
         return response()->json($data);
     }
     public function hapus_pembelajaran(){
-        \Illuminate\Support\Facades\DB::transaction(function () {
-            $row = Pembelajaran::lockForUpdate()->findOrFail(request()->pembelajaran_id);
+        $user = request()->user();
+        if (!$user) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mereset pembelajaran rombel.',
+            ], 403);
+        }
+        $forbidden = false;
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, &$forbidden) {
+            $row = Pembelajaran::where('sekolah_id', $user->sekolah_id)
+                ->lockForUpdate()
+                ->findOrFail(request()->pembelajaran_id);
+            $semester = Semester::find($row->semester_id);
+            if (!$semester || !$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+                $forbidden = true;
+                return;
+            }
             $row->update([
                 'guru_pengajar_id' => NULL,
                 'kelompok_id' => NULL,
@@ -123,6 +238,13 @@ class RombelController extends Controller
             ]);
             $row->pengajarTambahan()->detach();
         });
+        if ($forbidden) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mereset pembelajaran rombel.',
+            ], 403);
+        }
     }
     /**
      * Hapus rombel MATPEL PILIHAN (jenis_rombel 16) — mis. rombel ganda karena dibuat ulang di Dapodik.
@@ -188,7 +310,23 @@ class RombelController extends Controller
      * kelas → nama, supaya admin tahu siswa itu berasal dari XII AKL 1, XII BD, dst.
      */
     public function anggota_rombel(){
-        $rombel = RombonganBelajar::find(request()->rombongan_belajar_id);
+        $sekolahId = request()->user()?->sekolah_id;
+        if (!$sekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak berhak mengakses anggota rombel.',
+            ], 403);
+        }
+        $rombel = RombonganBelajar::where('sekolah_id', $sekolahId)
+            ->find(request()->rombongan_belajar_id);
+        if(!$rombel){
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Rombongan belajar tidak ditemukan.',
+            ], 404);
+        }
         $data = PesertaDidik::with(['agama'])->withWhereHas('anggota_rombel', function($query){
             $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
         })->when($rombel, function($query) use ($rombel){
@@ -258,7 +396,16 @@ class RombelController extends Controller
             ]);
         }
         if(request()->data == 'prakerin'){
-            $find = AnggotaAktPd::find(request()->anggota_rombel_id);
+            $semester = Semester::find(request()->semester_id);
+            $user = request()->user();
+            if(!$user || !$semester || !$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)){
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Anda tidak berhak mengeluarkan peserta prakerin.',
+                ], 403);
+            }
+            $find = AnggotaAktPd::where('sekolah_id', $user->sekolah_id)->find(request()->anggota_rombel_id);
             if($find){
                 if($find->delete()){
                     $data = [

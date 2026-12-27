@@ -164,7 +164,13 @@ const getPembelajaran = async (rombongan_belajar_id) => {
         }
     })
 }
-const reFecthData = async () => {
+const reFecthData = async (result) => {
+    if (result && result.ok === false) {
+        snackBarText.value = result.text || 'Pembelajaran gagal dihapus'
+        snackBarLocaltion.value = 'bottom'
+        isSnackbarVisible.value = true
+        return
+    }
     snackBarText.value = 'Pembelajaran berhasil dihapus'
     snackBarLocaltion.value = 'bottom'
     isSnackbarVisible.value = true
@@ -215,16 +221,29 @@ const confirmClose = async () => {
     await fetchData()
 }
 const savePembelajaran = async () => {
-    await $api('/referensi/rombongan-belajar/simpan-pembelajaran', {
-        method: 'POST',
-        body: form.value,
-        onResponse() {
-            snackBarText.value = 'Pembelajaran berhasil disimpan'
-            snackBarLocaltion.value = 'top'
-            isSnackbarVisible.value = true
-            getPembelajaran(rombonganBelajarId.value)
-        }
-    })
+    try {
+        await $api('/referensi/rombongan-belajar/simpan-pembelajaran', {
+            method: 'POST',
+            body: {
+                ...form.value,
+                semester_id: $semester.semester_id,
+            },
+            onResponse({ response }) {
+                if (response.ok) {
+                    snackBarText.value = 'Pembelajaran berhasil disimpan'
+                    snackBarLocaltion.value = 'top'
+                    isSnackbarVisible.value = true
+                    getPembelajaran(rombonganBelajarId.value)
+                } else {
+                    snackBarText.value = response._data?.text || response._data?.message || `Pembelajaran gagal disimpan (kode ${response.status})`
+                    snackBarLocaltion.value = 'top'
+                    isSnackbarVisible.value = true
+                }
+            }
+        })
+    } catch (error) {
+        console.error(error)
+    }
 }
 </script>
 <template>

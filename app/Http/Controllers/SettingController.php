@@ -1309,4 +1309,79 @@ class SettingController extends Controller
         $data = ($status_penilaian && $status_penilaian->status) ? TRUE: FALSE;
         return response()->json($data);
     }
+
+    private function authorizeSyncTokenAdmin(Request $request): ?\Illuminate\Http\JsonResponse
+    {
+        $user = $request->user();
+        $semesterId = $request->input('semester_id');
+        $semester = $semesterId ? Semester::find($semesterId) : Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole('admin', $semester->nama)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Administrator yang boleh mengelola token keamanan Synchronizer.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    public function sync_token_status(Request $request)
+    {
+        if ($denied = $this->authorizeSyncTokenAdmin($request)) {
+            return $denied;
+        }
+
+        $sekolahId = (string) $request->user()->sekolah_id;
+        $hash = trim((string) get_setting('synchronizer_api_token_hash', $sekolahId));
+
+        return response()->json([
+            'has_token' => $hash !== '',
+        ]);
+    }
+
+    public function generate_sync_token(Request $request)
+    {
+        if ($denied = $this->authorizeSyncTokenAdmin($request)) {
+            return $denied;
+        }
+
+        $sekolahId = (string) $request->user()->sekolah_id;
+        $plainToken = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $plainToken);
+
+        Setting::updateOrCreate(
+            [
+                'key' => 'synchronizer_api_token_hash',
+                'sekolah_id' => $sekolahId,
+            ],
+            [
+                'value' => $tokenHash,
+            ]
+        );
+
+        return response()->json([
+            'success' => true,
+            'has_token' => true,
+            'token' => $plainToken,
+            'message' => 'Token keamanan berhasil dibuat. Salin sekarang karena hanya ditampilkan sekali.',
+        ]);
+    }
+
+    public function clear_sync_token(Request $request)
+    {
+        if ($denied = $this->authorizeSyncTokenAdmin($request)) {
+            return $denied;
+        }
+
+        $sekolahId = (string) $request->user()->sekolah_id;
+        Setting::where('key', 'synchronizer_api_token_hash')
+            ->where('sekolah_id', $sekolahId)
+            ->delete();
+
+        return response()->json([
+            'success' => true,
+            'has_token' => false,
+            'message' => 'Token keamanan dihapus. Endpoint kembali ke mode kompatibel lama.',
+        ]);
+    }
 }
