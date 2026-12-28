@@ -1070,26 +1070,88 @@ class SinkronisasiController extends Controller
         }
         return response()->json($data);
     }
+    private const ALLOWED_SYNC_TABLES = [
+        'ptk',
+        'rombel',
+        'rombongan_belajar',
+        'mapel',
+        'pembelajaran',
+        'pd_keluar',
+        'reconcile_pd_aktif',
+        'reconcile_anggota_ekskul',
+        'pd_aktif',
+        'peserta_didik_aktif',
+        'ekskul',
+        'anggota_ekskul',
+        'dudi',
+        'anggota_matpil',
+        'cek_sekolah',
+    ];
+
+    private const CUSTOM_SYNC_TABLES = [
+        'cek_admin',
+        'update_admin',
+        'list_matev_pending',
+        'export_nilai_rombel',
+        'mark_matev_terkirim',
+    ];
+
+    private function verifySyncTokenForSekolah(string $sekolahId): ?\Illuminate\Http\JsonResponse
+    {
+        $storedTokenHash = trim((string) get_setting('synchronizer_api_token_hash', $sekolahId));
+        if ($storedTokenHash !== '') {
+            $syncToken = request()->header('X-Sync-Token');
+            if (!is_string($syncToken) || trim($syncToken) === '' || !hash_equals($storedTokenHash, hash('sha256', trim($syncToken)))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Akses ditolak: X-Sync-Token tidak valid atau belum diisi.',
+                ], 403);
+            }
+        }
+
+        return null;
+    }
+
     public function synchronizer(){
         set_time_limit(0);
-        $rawJson = request()->json;
-        $items = json_decode(prepare_receive($rawJson));
-        if (request()->table === 'cek_patch') {
+        $table = str_replace('-', '_', (string) request()->table);
+        if ($table === 'cek_patch') {
             return $this->cekPatchFromSynchronizer();
         }
-        if (request()->table === 'cek_admin') {
+        $apiKey = trim((string) request()->header('X-Api-Key', ''));
+        if ($apiKey !== '') {
+            if ($tokenError = $this->verifySyncTokenForSekolah($apiKey)) {
+                return $tokenError;
+            }
+        }
+        if ($table === 'cek_count') {
+            return response()->json([
+                'processed' => 0,
+                'errors'    => [],
+            ]);
+        }
+        if (!in_array($table, self::CUSTOM_SYNC_TABLES, true) && !in_array($table, self::ALLOWED_SYNC_TABLES, true)) {
+            return response()->json([
+                'processed' => 0,
+                'errors'    => [],
+                'message'   => 'Tabel sinkronisasi tidak diizinkan.',
+            ], 422);
+        }
+        $rawJson = request()->json;
+        $items = empty($rawJson) ? [] : json_decode(prepare_receive($rawJson));
+        if ($table === 'cek_admin') {
             return $this->cekAdminFromSynchronizer($items);
         }
-        if (request()->table === 'update_admin') {
+        if ($table === 'update_admin') {
             return $this->updateAdminFromSynchronizer($items);
         }
-        if (request()->table === 'list_matev_pending') {
+        if ($table === 'list_matev_pending') {
             return $this->listMatevPendingFromSynchronizer($items);
         }
-        if (request()->table === 'export_nilai_rombel') {
+        if ($table === 'export_nilai_rombel') {
             return $this->exportNilaiRombelFromSynchronizer($items);
         }
-        if (request()->table === 'mark_matev_terkirim') {
+        if ($table === 'mark_matev_terkirim') {
             return $this->markMatevTerkirimFromSynchronizer($items);
         }
         if (!empty($rawJson) && !is_array($items) && !is_object($items)) {
@@ -1099,10 +1161,10 @@ class SinkronisasiController extends Controller
                 'message'   => 'Payload JSON tidak valid atau gagal didekode oleh server e-Rapor.',
             ], 422);
         }
-        if (request()->table === 'pembelajaran') {
+        if ($table === 'pembelajaran') {
             ensure_cp_defaults();
         }
-        $function = 'simpan_'.str_replace('-', '_', request()->table);
+        $function = 'simpan_'.$table;
         $result = [];
         $errors = [];
         if(is_array($items)){
@@ -1136,13 +1198,13 @@ class SinkronisasiController extends Controller
     {
         $raw = is_array($items) ? ($items[0] ?? null) : $items;
         $payload = $raw ? array_to_object($raw) : null;
-        $apiKey = request()->header('X-Api-Key');
+        $apiKey = trim((string) request()->header('X-Api-Key', ''));
 
         if (
             !$payload
             || empty($payload->sekolah_id)
             || empty($payload->npsn)
-            || !is_string($apiKey)
+            || $apiKey === ''
             || !hash_equals((string) $payload->sekolah_id, $apiKey)
         ) {
             return [null, null, response()->json([
@@ -1490,9 +1552,10 @@ class SinkronisasiController extends Controller
                     : 'Belum ada akun Administrator untuk sekolah ini di e-Rapor.',
             ]);
         } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('cekAdminFromSynchronizer error: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan internal saat memeriksa akun Administrator e-Rapor: ' . $e->getMessage(),
+                'message' => 'Terjadi kesalahan internal saat memeriksa akun Administrator e-Rapor.',
             ], 500);
         }
     }
@@ -1530,10 +1593,6 @@ class SinkronisasiController extends Controller
 
         $emailTaken = User::where('email', $email)
             ->when($adminUser, fn ($q) => $q->where('user_id', '!=', $adminUser->user_id))
-            ->where(function ($q) use ($sekolah) {
-                $q->where('sekolah_id', '!=', $sekolah->sekolah_id)
-                  ->orWhere('sekolah_id', $sekolah->sekolah_id);
-            })
             ->exists();
 
         if ($emailTaken) {
@@ -1574,9 +1633,10 @@ class SinkronisasiController extends Controller
                 'message' => 'Akun Administrator e-Rapor berhasil diperbarui ke ' . $email . '.',
             ]);
         } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('updateAdminFromSynchronizer error: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan internal saat memperbarui akun Administrator e-Rapor: ' . $e->getMessage(),
+                'message' => 'Terjadi kesalahan internal saat memperbarui akun Administrator e-Rapor.',
             ], 500);
         }
     }
@@ -1596,13 +1656,61 @@ class SinkronisasiController extends Controller
 
     public function register(){
         $data = $this->create_user(request()->sekolah);
-        return response()->json($data);
+        $status = 200;
+        if (is_array($data) && isset($data['__http_status'])) {
+            $status = (int) $data['__http_status'];
+            unset($data['__http_status']);
+        }
+        return response()->json($data, $status);
     }
     private function create_user($data){
+        if (!is_array($data) && !is_object($data)) {
+            return [
+                '__http_status' => 422,
+                'color' => 'error',
+                'icon' => 'tabler-xbox-x',
+                'title' => 'Gagal!',
+                'text' => 'Payload registrasi sekolah tidak lengkap.',
+            ];
+        }
         $data = array_to_object($data);
-        $email = $data->pengguna->username;
-        $password = $this->normalizeDapodikPasswordHash((string) $data->pengguna->password);
+        $sekolahId = trim((string) ($data->sekolah_id ?? ''));
+        $email = trim((string) ($data->pengguna->username ?? ''));
+        $rawPassword = (string) ($data->pengguna->password ?? '');
+        if ($sekolahId === '' || $email === '' || $rawPassword === '') {
+            return [
+                '__http_status' => 422,
+                'color' => 'error',
+                'icon' => 'tabler-xbox-x',
+                'title' => 'Gagal!',
+                'text' => 'Payload registrasi sekolah tidak lengkap.',
+            ];
+        }
+        if (Sekolah::count() > 0 || User::count() > 0) {
+            \Illuminate\Support\Facades\Log::warning('Percobaan registrasi ulang /api/sinkronisasi/register ditolak.', [
+                'ip' => request()->ip(),
+                'sekolah_id' => $sekolahId,
+            ]);
+            return [
+                '__http_status' => 403,
+                'color' => 'error',
+                'icon' => 'tabler-xbox-x',
+                'title' => 'Ditolak!',
+                'text' => 'Registrasi awal sudah dinonaktifkan karena e-Rapor sudah memiliki sekolah atau akun terdaftar.',
+            ];
+        }
+        $password = $this->normalizeDapodikPasswordHash($rawPassword);
         $set_data = $data;
+        $semester = Semester::where('periode_aktif', 1)->first();
+        if (!$semester) {
+            return [
+                '__http_status' => 422,
+                'color' => 'error',
+                'icon' => 'tabler-xbox-x',
+                'title' => 'Gagal!',
+                'text' => 'Semester aktif belum tersedia.',
+            ];
+        }
         $bentuk_pendidikan = config('erapor.bentuk_pendidikan');
         $allowed = FALSE;
         if($bentuk_pendidikan){

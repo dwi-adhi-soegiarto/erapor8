@@ -18,7 +18,22 @@ class ApiKeyMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $header = $request->header(self::AUTH_HEADER);
-        $apiKey = Sekolah::where('sekolah_id', $header)->first();
+        if (!is_string($header) || trim($header) === '') {
+            return response()->json([
+                'errors' => [[
+                    'message' => 'Unauthorized'
+                ]]
+            ], 401);
+        }
+        $trimmedHeader = trim($header);
+        if (Sekolah::query()->getConnection()->getDriverName() === 'pgsql' && !\Illuminate\Support\Str::isUuid($trimmedHeader)) {
+            return response()->json([
+                'errors' => [[
+                    'message' => 'Unauthorized'
+                ]]
+            ], 401);
+        }
+        $apiKey = Sekolah::where('sekolah_id', $trimmedHeader)->first();
         if ($apiKey instanceof Sekolah) {
             return $next($request);
         }

@@ -236,7 +236,19 @@ function prepare_send($str){
     return rawurlencode(base64_encode(gzcompress(encryptor(serialize($str)))));
 }
 function prepare_receive($str){
-    return unserialize(decryptor(gzuncompress(base64_decode(rawurldecode($str)))));
+    if (!is_string($str) || $str === '') {
+        return '';
+    }
+    $decoded = base64_decode(rawurldecode($str), true);
+    if ($decoded === false) {
+        return '';
+    }
+    $uncompressed = @gzuncompress($decoded, 16 * 1024 * 1024);
+    if ($uncompressed === false) {
+        return '';
+    }
+    $result = @unserialize(decryptor($uncompressed), ['allowed_classes' => false]);
+    return $result === false ? '' : $result;
 }
 function encryptor($str){
     return $str;

@@ -41,7 +41,7 @@ Route::group(['prefix' => 'auth'], function () {
 });
 Route::group(['prefix' => 'sinkronisasi'], function () {
     Route::post('/synchronizer', [SinkronisasiController::class, 'synchronizer'])->middleware(['auth.apikey', 'throttle:120,1']);
-    Route::post('/register', [SinkronisasiController::class, 'register']);
+    Route::post('/register', [SinkronisasiController::class, 'register'])->middleware('throttle:30,1');
 });
 Route::group(['middleware' => 'auth:sanctum'], function () {
     Route::post('/signed-url', [SignedUrlController::class, 'create']);

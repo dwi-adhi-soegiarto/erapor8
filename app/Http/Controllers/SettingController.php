@@ -1417,8 +1417,7 @@ class SettingController extends Controller
     private function authorizeSyncTokenAdmin(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $user = $request->user();
-        $semesterId = $request->input('semester_id');
-        $semester = $semesterId ? Semester::find($semesterId) : Semester::where('periode_aktif', 1)->first();
+        $semester = Semester::where('periode_aktif', 1)->first();
         if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole('admin', $semester->nama)) {
             return response()->json([
                 'success' => false,
@@ -1463,6 +1462,15 @@ class SettingController extends Controller
             ]
         );
 
+        \App\Services\AuditLogService::record(
+            'security',
+            'sync_token_generate',
+            'Token keamanan Synchronizer dibuat atau diputar ulang.',
+            ['sekolah_id' => $sekolahId],
+            $sekolahId,
+            $request->user()
+        );
+
         return response()->json([
             'success' => true,
             'has_token' => true,
@@ -1482,10 +1490,19 @@ class SettingController extends Controller
             ->where('sekolah_id', $sekolahId)
             ->delete();
 
+        \App\Services\AuditLogService::record(
+            'security',
+            'sync_token_clear',
+            'Token keamanan Synchronizer dinonaktifkan.',
+            ['sekolah_id' => $sekolahId],
+            $sekolahId,
+            $request->user()
+        );
+
         return response()->json([
             'success' => true,
             'has_token' => false,
-            'message' => 'Token keamanan dihapus. Endpoint kembali ke mode kompatibel lama.',
+            'message' => 'Token keamanan dinonaktifkan. Endpoint kembali ke mode kompatibel lama.',
         ]);
     }
 }

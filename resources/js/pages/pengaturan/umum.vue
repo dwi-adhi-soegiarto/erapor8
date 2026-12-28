@@ -76,6 +76,9 @@ const generateSyncToken = async () => {
   }
 }
 const clearSyncToken = async () => {
+  if (!window.confirm('Nonaktifkan token keamanan? Endpoint akan kembali ke mode kompatibel tanpa X-Sync-Token.')) {
+    return
+  }
   syncTokenLoading.value = true
   syncTokenMessage.value = ''
   try {
@@ -85,9 +88,9 @@ const clearSyncToken = async () => {
     })
     syncTokenHasToken.value = Boolean(res?.has_token)
     syncTokenGenerated.value = ''
-    syncTokenMessage.value = res?.message || 'Token keamanan dihapus.'
+    syncTokenMessage.value = res?.message || 'Token keamanan dinonaktifkan.'
   } catch {
-    syncTokenMessage.value = 'Gagal menghapus token keamanan.'
+    syncTokenMessage.value = 'Gagal menonaktifkan token keamanan.'
   } finally {
     syncTokenLoading.value = false
   }
@@ -472,14 +475,17 @@ const resetSetting = async (data, perSekolah = false, perTahun = false) => {
             {{ syncTokenHasToken ? 'Putar Ulang Token' : 'Buat Token' }}
           </VBtn>
           <VBtn v-if="syncTokenHasToken" color="error" variant="tonal" :loading="syncTokenLoading" @click="clearSyncToken">
-            Hapus Token
+            Nonaktifkan Token
           </VBtn>
         </div>
         <VAlert v-if="syncTokenGenerated" type="warning" variant="tonal" class="mb-2">
-          <div class="text-caption mb-1">Salin token ini sekarang ke aplikasi Synchronizer (hanya tampil sekali):</div>
+          <div class="text-caption mb-1">
+            Salin token ini sekarang ke aplikasi Synchronizer (hanya tampil sekali). Setelah disalin, klik <strong>Tutup</strong> — jangan klik <strong>Nonaktifkan Token</strong>.
+          </div>
           <div class="d-flex flex-wrap align-center gap-2">
             <code class="text-body-2" style="word-break: break-all;">{{ syncTokenGenerated }}</code>
             <VBtn size="small" variant="text" @click="copySyncToken">Salin</VBtn>
+            <VBtn size="small" variant="text" color="secondary" @click="syncTokenGenerated = ''">Tutup</VBtn>
           </div>
         </VAlert>
         <div v-if="syncTokenMessage" class="text-caption text-medium-emphasis">{{ syncTokenMessage }}</div>

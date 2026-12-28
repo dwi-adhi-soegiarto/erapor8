@@ -58,8 +58,8 @@ const modalDetail = ref({
 
 const opsiAkreditasi = [
   { title: 'Akreditasi A (40%)', value: 'A', dasar: 40 },
-  { title: 'Akreditasi B (25%)', value: 'B', dasar: 25 },
-  { title: 'Akreditasi C / Lainnya (5%)', value: 'C', dasar: 5 },
+  { title: 'Akreditasi B (30%)', value: 'B', dasar: 30 },
+  { title: 'Akreditasi C / Lainnya (20%)', value: 'C', dasar: 20 },
   { title: 'Custom (Manual)', value: 'custom', dasar: null },
 ]
 
@@ -500,12 +500,13 @@ const infoStatus = row => {
             />
           </VCol>
           <VCol cols="12" md="5">
-            <div class="d-flex flex-wrap align-center gap-x-4 gap-y-1">
+            <div class="d-flex flex-wrap align-center gap-x-6 gap-y-1">
               <VCheckbox
                 v-model="bonusErapor"
                 label="+5% e-Rapor"
                 density="compact"
                 hide-details
+                class="flex-grow-0 flex-shrink-0 text-no-wrap"
                 :disabled="akreditasi === 'custom'"
                 @update:model-value="() => { terapkanPresetAkreditasi(); muatData() }"
               />
@@ -515,6 +516,7 @@ const infoStatus = row => {
                 density="compact"
                 color="primary"
                 hide-details
+                class="flex-grow-0"
                 @update:model-value="muatData"
               />
             </div>

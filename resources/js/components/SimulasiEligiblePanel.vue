@@ -38,8 +38,8 @@ const cari = ref('')
 
 const opsiAkreditasi = [
   { title: 'Akreditasi A (40%)', value: 'A', dasar: 40 },
-  { title: 'Akreditasi B (25%)', value: 'B', dasar: 25 },
-  { title: 'Akreditasi C (5%)', value: 'C', dasar: 5 },
+  { title: 'Akreditasi B (30%)', value: 'B', dasar: 30 },
+  { title: 'Akreditasi C / Lainnya (20%)', value: 'C', dasar: 20 },
   { title: 'Kustom (%)', value: 'custom', dasar: null },
 ]
 
@@ -312,6 +312,7 @@ onMounted(init)
               v-model="bonusEraporSim"
               label="+5% e-Rapor"
               hide-details
+              :disabled="akreditasiSim === 'custom'"
               @update:model-value="terapkanPresetAkreditasi"
             />
           </VCol>
