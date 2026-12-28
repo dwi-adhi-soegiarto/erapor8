@@ -21,8 +21,11 @@ class KetidakhadiranExcelController extends Controller
     public function rombel(Request $request): JsonResponse
     {
         $user = $request->user();
+        if (! $user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
         $semesterId = (string) ($request->query('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
-        $sekolahId = (string) ($request->query('sekolah_id') ?: $user?->sekolah_id);
+        $sekolahId = (string) $user->sekolah_id;
 
         if (! $this->isAdminOrWaka($user, $semesterId)) {
             if (! $this->isWali($user, $semesterId)) {
@@ -39,8 +42,11 @@ class KetidakhadiranExcelController extends Controller
     public function list(Request $request): JsonResponse
     {
         $user = $request->user();
+        if (! $user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
         $semesterId = (string) ($request->query('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
-        $sekolahId = (string) ($request->query('sekolah_id') ?: $user?->sekolah_id);
+        $sekolahId = (string) $user->sekolah_id;
         $rombonganBelajarId = (string) $request->query('rombongan_belajar_id');
 
         if (! $rombonganBelajarId || ! $this->canAccessRombel($user, $rombonganBelajarId, $sekolahId, $semesterId)) {
@@ -61,8 +67,11 @@ class KetidakhadiranExcelController extends Controller
         ]);
 
         $user = $request->user();
+        if (! $user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
         $semesterId = (string) ($request->input('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
-        $sekolahId = (string) ($request->input('sekolah_id') ?: $user?->sekolah_id);
+        $sekolahId = (string) $user->sekolah_id;
         $rombonganBelajarId = (string) $request->input('rombongan_belajar_id');
 
         if (! $this->canAccessRombel($user, $rombonganBelajarId, $sekolahId, $semesterId)) {
@@ -105,10 +114,10 @@ class KetidakhadiranExcelController extends Controller
 
     private function canAccessRombel($user, string $rombonganBelajarId, string $sekolahId, string $semesterId): bool
     {
-        if (! $user) {
+        if (! $user || empty($user->sekolah_id)) {
             return false;
         }
-        if ($user->sekolah_id && $sekolahId !== $user->sekolah_id) {
+        if ((string) $sekolahId !== (string) $user->sekolah_id) {
             return false;
         }
         if ($this->isAdminOrWaka($user, $semesterId)) {
@@ -129,21 +138,29 @@ class KetidakhadiranExcelController extends Controller
 
     private function isAdminOrWaka($user, string $semesterId): bool
     {
+        if (! $user || empty($user->sekolah_id)) {
+            return false;
+        }
         $nama = Semester::where('semester_id', $semesterId)->value('nama');
         if ($nama && $user->hasRole(['admin', 'waka'], $nama)) {
             return true;
         }
 
-        return $user->roles()->whereIn('name', ['admin', 'waka'])->exists();
+        $aktif = Semester::where('periode_aktif', 1)->value('nama');
+        return (bool) ($aktif && $user->hasRole(['admin', 'waka'], $aktif));
     }
 
     private function isWali($user, string $semesterId): bool
     {
+        if (! $user || empty($user->sekolah_id)) {
+            return false;
+        }
         $nama = Semester::where('semester_id', $semesterId)->value('nama');
         if ($nama && $user->hasRole(['wali'], $nama)) {
             return true;
         }
 
-        return $user->roles()->where('name', 'wali')->exists();
+        $aktif = Semester::where('periode_aktif', 1)->value('nama');
+        return (bool) ($aktif && $user->hasRole(['wali'], $aktif));
     }
 }

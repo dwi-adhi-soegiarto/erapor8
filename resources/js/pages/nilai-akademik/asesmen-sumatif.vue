@@ -1,4 +1,5 @@
 <script setup>
+import { fetchSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: "read",
@@ -224,7 +225,7 @@ const changeTeknik = async (val) => {
         mata_pelajaran_id: form.value.mata_pelajaran_id,
         teknik_penilaian_id: form.value.teknik_penilaian_id,
       },
-      onResponse({ response }) {
+      async onResponse({ response }) {
         let getData = response._data;
         showCp.value = getData.show_cp;
         arrayData.value.siswa = getData.data_siswa;
@@ -259,7 +260,14 @@ const changeTeknik = async (val) => {
             }
           }
         });
-        linkTemplateTp.value = `/downloads/template-${defaultForm.opsi}/${form.value.pembelajaran_id}`
+        try {
+          linkTemplateTp.value = await fetchSignedUrl(`template-${defaultForm.opsi}`, {
+            pembelajaran_id: form.value.pembelajaran_id,
+          })
+        } catch (err) {
+          linkTemplateTp.value = ''
+          console.error(err)
+        }
         loading.value.body = false;
       },
     });

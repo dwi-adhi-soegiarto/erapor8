@@ -64,7 +64,7 @@ class PdController extends Controller
                 $query->select('user_id', 'email', 'peserta_didik_id', 'password', 'default_password', 'last_login_at');
             }
         ])
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['nama', 'nisn', 'no_induk', 'jenis_kelamin', 'tempat_lahir', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
             // Dikelompokkan dalam satu kurung: dulu where/orWhere lepas membuat filter tingkat/jurusan/rombel
             // hanya berlaku pada cabang OR terakhir (hasil cari bocor ke rombel lain).

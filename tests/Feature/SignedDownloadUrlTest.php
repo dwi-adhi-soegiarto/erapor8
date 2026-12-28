@@ -184,14 +184,19 @@ class SignedDownloadUrlTest extends TestCase
             $this->markTestSkipped('No wali-only user available in database.');
         }
 
-        $dummy = '00000000-0000-0000-0000-000000000000';
+        $pd = \App\Models\PesertaDidik::where('sekolah_id', $wali->sekolah_id)->first();
+        if (!$pd) {
+            $this->markTestSkipped('No peserta didik available in database for wali school.');
+        }
+
+        $activeSemesterId = \App\Models\Semester::where('periode_aktif', 1)->value('semester_id') ?? '20261';
         $response = $this->actingAs($wali, 'sanctum')
             ->postJson('/api/signed-url', [
                 'name' => 'rapor-akademik',
                 'params' => [
-                    'peserta_didik_id' => $dummy,
+                    'peserta_didik_id' => $pd->peserta_didik_id,
                     'sekolah_id' => $wali->sekolah_id,
-                    'semester_id' => '20261',
+                    'semester_id' => $activeSemesterId,
                 ],
             ]);
 

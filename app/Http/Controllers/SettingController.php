@@ -1389,7 +1389,15 @@ class SettingController extends Controller
         return response()->json($data);
     }
     public function status_penilaian(){
-        $status_penilaian = StatusPenilaian::where('sekolah_id', request()->sekolah_id)->where('semester_id', request()->semester_id)->first();
+        $user = request()->user();
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Akses ditolak.',
+            ], 403);
+        }
+        $status_penilaian = StatusPenilaian::where('sekolah_id', $user->sekolah_id)->where('semester_id', request()->semester_id)->first();
         $data = ($status_penilaian && $status_penilaian->status) ? TRUE: FALSE;
         return response()->json($data);
     }

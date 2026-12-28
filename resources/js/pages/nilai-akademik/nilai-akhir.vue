@@ -1,4 +1,5 @@
 <script setup>
+import { fetchSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: "read",
@@ -218,7 +219,7 @@ const changeTeknik = async (val) => {
     await $api("/penilaian/get-nilai-akhir", {
       method: "POST",
       body: mergedForm,
-      onResponse({ response }) {
+      async onResponse({ response }) {
         let getData = response._data;
         arrayData.value.siswa = getData.data_siswa;
         arrayData.value.tp = getData.data_tp;
@@ -227,7 +228,14 @@ const changeTeknik = async (val) => {
           isDisabled.value = true
         } else {
           isDisabled.value = false
-          linkTemplateTp.value = `/downloads/template-nilai-akhir/${form.value.pembelajaran_id}`
+          try {
+            linkTemplateTp.value = await fetchSignedUrl('template-nilai-akhir', {
+              pembelajaran_id: form.value.pembelajaran_id,
+            })
+          } catch (err) {
+            linkTemplateTp.value = ''
+            console.error(err)
+          }
         }
         getData.data_siswa.forEach((siswa) => {
           if (form.value.bentuk_penilaian == 'asesmen') {

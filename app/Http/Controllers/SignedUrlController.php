@@ -18,6 +18,10 @@ class SignedUrlController extends Controller
      * mapped to the roles allowed to request them.
      */
     private const ALLOWED_ROUTES = [
+        'template-tp' => ['admin', 'waka', 'guru', 'wali', 'pembimbing'],
+        'template-sumatif-lingkup-materi' => ['admin', 'waka', 'guru', 'wali', 'pembimbing'],
+        'template-sumatif-akhir-semester' => ['admin', 'waka', 'guru', 'wali', 'pembimbing'],
+        'template-nilai-akhir' => ['admin', 'waka', 'guru', 'wali', 'pembimbing'],
         'unduh-pengguna' => ['admin'],
         'unduh-leger-nilai-kurmer' => ['admin', 'waka', 'wali', 'pilihan'],
         'unduh-leger-nilai-bulk-semua' => ['admin', 'waka'],
@@ -55,16 +59,28 @@ class SignedUrlController extends Controller
         $allowedRoles = self::ALLOWED_ROUTES[$routeName];
 
         $user = $request->user();
-        if (!$this->userHasAllowedRole($user, $allowedRoles)) {
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json([
+                'message' => 'Akses ditolak. Akun Anda tidak terhubung dengan sekolah.',
+            ], 403);
+        }
+
+        if (!$this->userHasAllowedRole($user, $allowedRoles, $params['semester_id'] ?? null)) {
             return response()->json([
                 'message' => 'Akses ditolak. Anda tidak memiliki hak akses untuk tautan ini.',
             ], 403);
         }
 
         // Prevent cross-school requests when sekolah_id is provided.
-        if (isset($params['sekolah_id']) && $user->sekolah_id && $params['sekolah_id'] !== $user->sekolah_id) {
+        if (isset($params['sekolah_id']) && (string) $params['sekolah_id'] !== (string) $user->sekolah_id) {
             return response()->json([
                 'message' => 'Akses ditolak. Sekolah tidak sesuai dengan akun Anda.',
+            ], 403);
+        }
+
+        if (!$this->userOwnsTargetRecords($user, $routeName, $params)) {
+            return response()->json([
+                'message' => 'Akses ditolak. Data tidak berada pada sekolah Anda.',
             ], 403);
         }
 
@@ -72,6 +88,7 @@ class SignedUrlController extends Controller
         if ($routeName === 'ketidakhadiran-template' && !$this->userHasAllowedRole($user, ['admin', 'waka'])) {
             $rombelId = $params['rombongan_belajar_id'] ?? null;
             $ownsRombel = $rombelId && $user->guru_id && \App\Models\RombonganBelajar::where('rombongan_belajar_id', $rombelId)
+                ->where('sekolah_id', $user->sekolah_id)
                 ->where('guru_id', $user->guru_id)
                 ->exists();
             if (!$ownsRombel) {
@@ -91,7 +108,6 @@ class SignedUrlController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'message' => 'Parameter tautan tidak valid.',
-                'error' => $e->getMessage(),
             ], 422);
         }
 
@@ -101,7 +117,50 @@ class SignedUrlController extends Controller
         ]);
     }
 
-    private function userHasAllowedRole($user, array $allowedRoles): bool
+    private function userOwnsTargetRecords($user, string $routeName, array $params): bool
+    {
+        $sekolahId = (string) $user->sekolah_id;
+
+        if (!empty($params['anggota_rombel_id'])) {
+            $ok = \App\Models\AnggotaRombel::where('anggota_rombel_id', $params['anggota_rombel_id'])
+                ->where('sekolah_id', $sekolahId)
+                ->exists();
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        if (!empty($params['peserta_didik_id'])) {
+            $ok = \App\Models\PesertaDidik::where('peserta_didik_id', $params['peserta_didik_id'])
+                ->where('sekolah_id', $sekolahId)
+                ->exists();
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        if (!empty($params['rombongan_belajar_id'])) {
+            $ok = \App\Models\RombonganBelajar::where('rombongan_belajar_id', $params['rombongan_belajar_id'])
+                ->where('sekolah_id', $sekolahId)
+                ->exists();
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        if (!empty($params['pembelajaran_id'])) {
+            $ok = \App\Models\Pembelajaran::where('pembelajaran_id', $params['pembelajaran_id'])
+                ->where('sekolah_id', $sekolahId)
+                ->exists();
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function userHasAllowedRole($user, array $allowedRoles, ?string $semesterId = null): bool
     {
         if (!$user) {
             return false;
@@ -112,8 +171,16 @@ class SignedUrlController extends Controller
             return true;
         }
 
-        return $user->roles()
-            ->whereIn('name', $allowedRoles)
-            ->exists();
+        // Only allow non-privileged roles on an explicitly requested historical semester
+        // (e.g., Wali Kelas printing past-semester rapor). Never honor historical admin/waka.
+        $nonPrivileged = array_values(array_diff($allowedRoles, ['admin', 'waka']));
+        if ($semesterId && !empty($nonPrivileged)) {
+            $requestedSemester = Semester::find($semesterId);
+            if ($requestedSemester && $user->hasRole($nonPrivileged, $requestedSemester->nama)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

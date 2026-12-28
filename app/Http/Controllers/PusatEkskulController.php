@@ -20,11 +20,12 @@ class PusatEkskulController extends Controller
     {
         $user = $request->user();
         $semesterId = (string) ($request->query('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
-        $sekolahId = (string) ($request->query('sekolah_id') ?: $user?->sekolah_id);
 
-        if (! $this->hasRole($user, ['admin', 'waka'], $semesterId)) {
+        if (! $user || empty($user->sekolah_id) || ! $this->hasRole($user, ['admin', 'waka'], $semesterId)) {
             return response()->json(['message' => 'Akses ditolak.'], 403);
         }
+
+        $sekolahId = (string) $user->sekolah_id;
 
         $data = $this->service->summaryAndData($sekolahId, $semesterId, [
             'ekstrakurikuler_id' => $request->query('ekstrakurikuler_id'),
@@ -44,7 +45,7 @@ class PusatEkskulController extends Controller
         $user = $request->user();
         $semesterId = (string) ($request->input('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
 
-        if (! $this->hasRole($user, ['admin'], $semesterId)) {
+        if (! $user || empty($user->sekolah_id) || ! $this->hasRole($user, ['admin'], $semesterId)) {
             return response()->json(['message' => 'Hanya Administrator yang dapat mengubah nilai ekstrakurikuler dari halaman ini.'], 403);
         }
 
@@ -56,7 +57,7 @@ class PusatEkskulController extends Controller
             'sekolah_id' => ['nullable', 'string'],
         ]);
 
-        $sekolahId = (string) ($validated['sekolah_id'] ?? $user?->sekolah_id);
+        $sekolahId = (string) $user->sekolah_id;
         $res = $this->service->simpanNilai(
             $sekolahId,
             $validated['ekstrakurikuler_id'],
@@ -73,7 +74,7 @@ class PusatEkskulController extends Controller
         $user = $request->user();
         $semesterId = (string) ($request->input('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
 
-        if (! $this->hasRole($user, ['admin'], $semesterId)) {
+        if (! $user || empty($user->sekolah_id) || ! $this->hasRole($user, ['admin'], $semesterId)) {
             return response()->json(['message' => 'Hanya Administrator yang dapat mengubah nilai ekstrakurikuler dari halaman ini.'], 403);
         }
 
@@ -88,7 +89,7 @@ class PusatEkskulController extends Controller
             'sekolah_id' => ['nullable', 'string'],
         ]);
 
-        $sekolahId = (string) ($validated['sekolah_id'] ?? $user?->sekolah_id);
+        $sekolahId = (string) $user->sekolah_id;
         $res = $this->service->simpanNilaiBulk(
             $sekolahId,
             $validated['items'],
@@ -114,7 +115,7 @@ class PusatEkskulController extends Controller
 
     private function hasRole($user, array $roles, string $semesterId): bool
     {
-        if (! $user) {
+        if (! $user || empty($user->sekolah_id)) {
             return false;
         }
         $nama = Semester::where('semester_id', $semesterId)->value('nama');
@@ -122,6 +123,7 @@ class PusatEkskulController extends Controller
             return true;
         }
 
-        return $user->roles()->whereIn('name', $roles)->exists();
+        $aktif = Semester::where('periode_aktif', 1)->value('nama');
+        return (bool) ($aktif && $user->hasRole($roles, $aktif));
     }
 }

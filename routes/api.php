@@ -24,13 +24,13 @@ use App\Http\Controllers\TtdGuruController;
 Route::group(['prefix' => 'auth'], function () {
     Route::get('semester', [AuthController::class, 'semester']);
     Route::get('/allow-register', [AuthController::class, 'allow_register']);
-    Route::post('register', [AuthController::class, 'register']);
-    Route::post('login', [AuthController::class, 'login']);
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('google/exchange', [SocialAuthController::class, 'exchange'])->middleware('throttle:10,1');
     Route::post('google/accounts', [SocialAuthController::class, 'accounts'])->middleware('throttle:10,1');
     Route::post('google/select', [SocialAuthController::class, 'selectAccount'])->middleware('throttle:10,1');
-    Route::post('reset-password', [AuthController::class, 'reset_password']);
-    Route::post('get-email', [AuthController::class, 'get_email']); 
+    Route::post('reset-password', [AuthController::class, 'reset_password'])->middleware('throttle:5,1');
+    Route::post('get-email', [AuthController::class, 'get_email'])->middleware('throttle:5,1'); 
     Route::group(['middleware' => 'auth:sanctum'], function() {
         Route::get('logout', [AuthController::class, 'logout']);
         Route::get('user', [AuthController::class, 'user']);

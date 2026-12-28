@@ -69,7 +69,7 @@ class ReferensiController extends Controller
         $data = MataPelajaran::whereHas('pembelajaran', function($query){
             $query->where('sekolah_id', request()->sekolah_id);
             $query->where('semester_id', request()->semester_id);
-        })->orderBy(request()->sortby, request()->sortbydesc)
+        })->orderBy(in_array(request()->sortby, ['nama', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
             $query->where('nama', 'ILIKE', '%' . request()->q . '%');
             $query->orWhere('mata_pelajaran_id', 'ILIKE', '%' . request()->q . '%');
@@ -91,12 +91,15 @@ class ReferensiController extends Controller
                 $query->withCount('anggota_rombel');
             }
         ])
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['nama_ekskul', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama_ekskul', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
-            $query->where('nama_ekskul', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhere('nama_ketua', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('guru', function($query){
-                $query->where('nama', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(nama_ekskul) LIKE ?', [$needle])
+                    ->orWhereRaw('LOWER(nama_ketua) LIKE ?', [$needle])
+                    ->orWhereHas('guru', function($q) use ($needle){
+                        $q->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                    });
             });
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);
@@ -104,7 +107,7 @@ class ReferensiController extends Controller
     public function dudi(){
         $data = Dudi::where(function($query){
             $query->where('sekolah_id', request()->sekolah_id);
-        })->withCount(['akt_pd'])->orderBy(request()->sortby, request()->sortbydesc)
+        })->withCount(['akt_pd'])->orderBy(in_array(request()->sortby, ['nama', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
             $query->where('nama', 'ILIKE', '%' . request()->q . '%');
             $query->orWhere('nama_bidang_usaha', 'ILIKE', '%' . request()->q . '%');
@@ -242,7 +245,7 @@ class ReferensiController extends Controller
             $query->whereHas('pembelajaran', $this->kondisiPembelajaran());
             $query->whereNotIn('kurikulum', [2006, 2013, 2022]);
         })
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['id_kompetensi', 'kompetensi_dasar', 'created_at', 'updated_at'], true) ? request()->sortby : 'id_kompetensi', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
             $query->where('id_kompetensi', 'ilike', '%'.request()->q.'%');
             $query->whereHas('pembelajaran', $this->kondisiPembelajaran());
@@ -822,7 +825,7 @@ class ReferensiController extends Controller
         $data = CapaianPembelajaran::with(['mata_pelajaran'])->withCount('tp')->where(function($query){
             $query->whereHas('pembelajaran', $this->kondisiPembelajaran());
         })
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['elemen', 'fase', 'created_at', 'updated_at'], true) ? request()->sortby : 'elemen', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
             $query->where('elemen', 'ILIKE', '%' . request()->q . '%');
             $query->whereHas('pembelajaran', $this->kondisiPembelajaran());
@@ -941,8 +944,8 @@ class ReferensiController extends Controller
             });
         }])
         ->where($this->kondisiTp())
-        ->orderBy(request()->sortby, request()->sortbydesc)
-        ->orderBy('updated_at', request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['deskripsi', 'created_at', 'updated_at'], true) ? request()->sortby : 'updated_at', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
+        ->orderBy('updated_at', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query){
             $query->where('deskripsi', 'ILIKE', '%' . request()->q . '%');
         })

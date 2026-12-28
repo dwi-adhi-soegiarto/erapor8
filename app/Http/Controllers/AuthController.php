@@ -63,7 +63,7 @@ class AuthController extends Controller
                 'email' => $request->email,
                 'password' => $request->password,
             ];
-            $response = Http::post('http://sync.erapor-smk.net/api/v8/register', $data_sync);
+            $response = Http::post('https://sync.erapor-smk.net/api/v8/register', $data_sync);
             $data = $response->object();
             if($response->successful()){
                 return $this->create_user($data, $request->email, $request->password);
@@ -98,27 +98,26 @@ class AuthController extends Controller
         request()->merge(['email' => $login]);
         $request->validate(
             [
-                'email' => ['required', 'string', Rule::exists('users', $field)],
+                'email' => ['required', 'string'],
                 'password' => 'required|string',
                 'remember_me' => 'boolean'
             ],
             [
                 'email.required' => 'Email/NUPTK/NISN tidak boleh kosong',
-                'email.exists' => $pakaiEmail ? 'Email tidak terdaftar' : 'NISN/NUPTK tidak terdaftar',
                 'password.required' => 'Password tidak boleh kosong'
             ]
         );
         $credentials = [$field => $login, 'password' => request()->input('password')];
-        if(!Auth::attempt($credentials)){
+        if (!Auth::attempt($credentials)) {
             return response()->json([
                 'user' => NULL,
                 'errors' => [
-                    'password' => ['Password salah!'],
+                    'password' => ['Email/NUPTK/NISN atau password salah!'],
                 ],
                 'message' => [
-                    'password' => 'Password salah!',
+                    'password' => 'Email/NUPTK/NISN atau password salah!',
                 ]
-            ],422);
+            ], 422);
         }
 
         $pengguna = $request->user();

@@ -423,9 +423,6 @@ const confirmClose = async () => {
     }
   });
 }
-const getPembimbing = (pembimbing) => {
-  return pembimbing.map(p => p.nama_lengkap).join('<br>')
-}
 </script>
 <template>
   <VCard class="mb-6">
@@ -566,7 +563,7 @@ const getPembimbing = (pembimbing) => {
                     <template #subtitle="{ subtitle }">
                       Pembimbing:<br>
                     </template>
-                    <span v-html="getPembimbing(item?.raw?.pembimbing)"></span>
+                    <div v-for="(p, idx) in (item?.raw?.pembimbing || [])" :key="idx">{{ p.nama_lengkap }}</div>
                   </VListItem>
                 </template>
               </AppAutocomplete>

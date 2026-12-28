@@ -199,7 +199,7 @@ const changeDudi = async (val) => {
         <VCardText>
           <VAlert color="error" class="my-4" variant="tonal">
             <h2 class="mt-4 mb-4 text-center">Akses ditutup!</h2>
-            <p v-html="form.informasi"></p>
+            <p>{{ form.informasi }}</p>
           </VAlert>
         </VCardText>
       </template>

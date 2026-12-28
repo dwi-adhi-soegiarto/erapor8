@@ -71,7 +71,7 @@ class UkkController extends Controller
                     $query->select('guru_id', 'nama', 'gelar_depan', 'gelar_belakang', 'photo', 'email');
                 },
             ])->withCount('pd')
-            ->orderBy(request()->sortby, request()->sortbydesc)
+            ->orderBy(in_array(request()->sortby, ['tanggal_sertifikat', 'created_at', 'updated_at'], true) ? request()->sortby : 'created_at', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
             ->when(request()->q, function($query) {
                 $query->whereHas('paket_ukk', function($query){
                     $query->where('nama_paket_id', 'ILIKE', '%' . request()->q . '%');

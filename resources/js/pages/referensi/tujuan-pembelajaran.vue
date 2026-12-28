@@ -1,4 +1,5 @@
 <script setup>
+import { fetchSignedUrl } from '@/utils/signedUrl'
 definePage({
   meta: {
     action: 'read',
@@ -468,13 +469,31 @@ const changeFormMapel = async (val) => {
     })
   }
 }
-const changeCp = () => {
+const changeCp = async () => {
   showUpload.value = true
-  linkTemplateTp.value = '/downloads/template-tp/' + form.value.cp_id + '/' + form.value.rombongan_belajar_id + '/' + pembelajaranId.value
+  try {
+    linkTemplateTp.value = await fetchSignedUrl('template-tp', {
+      id: form.value.cp_id,
+      rombongan_belajar_id: form.value.rombongan_belajar_id,
+      pembelajaran_id: pembelajaranId.value,
+    })
+  } catch (err) {
+    linkTemplateTp.value = ''
+    console.error(err)
+  }
 }
-const changeKd = () => {
+const changeKd = async () => {
   showUpload.value = true
-  linkTemplateTp.value = '/downloads/template-tp/' + form.value.kompetensi_dasar_id + '/' + form.value.rombongan_belajar_id + '/' + pembelajaranId.value
+  try {
+    linkTemplateTp.value = await fetchSignedUrl('template-tp', {
+      id: form.value.kompetensi_dasar_id,
+      rombongan_belajar_id: form.value.rombongan_belajar_id,
+      pembelajaran_id: pembelajaranId.value,
+    })
+  } catch (err) {
+    linkTemplateTp.value = ''
+    console.error(err)
+  }
 }
 const getRombel = (tp_mapel) => {
   let rombel = tp_mapel.map(x => x.rombongan_belajar.nama);//.join(", ");

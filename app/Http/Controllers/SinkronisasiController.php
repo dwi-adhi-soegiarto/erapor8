@@ -347,18 +347,21 @@ class SinkronisasiController extends Controller
                 });
             },
         ])
-        ->orderBy(request()->sortby, request()->sortbydesc)
-        ->orderBy('nama', request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['nama', 'tingkat', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
+        ->orderBy('nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query){
-            $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('wali_kelas', function($query){
-                $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('jurusan_sp', function($query){
-                $query->where('nama_jurusan_sp', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('kurikulum', function($query){
-                $query->where('nama_kurikulum', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(nama) LIKE ?', [$needle])
+                    ->orWhereHas('wali_kelas', function($q) use ($needle){
+                        $q->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                    })
+                    ->orWhereHas('jurusan_sp', function($q) use ($needle){
+                        $q->whereRaw('LOWER(nama_jurusan_sp) LIKE ?', [$needle]);
+                    })
+                    ->orWhereHas('kurikulum', function($q) use ($needle){
+                        $q->whereRaw('LOWER(nama_kurikulum) LIKE ?', [$needle]);
+                    });
             });
         })->paginate(request()->per_page);
         return response()->json([
@@ -837,20 +840,27 @@ class SinkronisasiController extends Controller
         if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
             return $invalid;
         }
-        $data = MatevRapor::withWhereHas('pembelajaran', function($query){
+        $user = request()->user();
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json(['status' => 'error', 'message' => 'Akses ditolak.'], 403);
+        }
+        $data = MatevRapor::withWhereHas('pembelajaran', function($query) use ($user){
             $query->where('semester_id', request()->semester_id);
-            $query->where('sekolah_id', request()->sekolah_id);
+            $query->where('sekolah_id', $user->sekolah_id);
             $query->with(['guru' => function($query){
                 $query->select('guru_id', 'nama', 'gelar_depan', 'gelar_belakang');
             }]);
-        })->orderBy(request()->sortby, request()->sortbydesc)
-        ->orderBy('rombongan_belajar_id', request()->sortbydesc)
+        })->orderBy(in_array(request()->sortby, ['nm_mata_evaluasi', 'rombongan_belajar_id', 'status', 'created_at', 'updated_at'], true) ? request()->sortby : 'nm_mata_evaluasi', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
+        ->orderBy('rombongan_belajar_id', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query){
-            $query->where('nm_mata_evaluasi', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('pembelajaran', function($query){
-                $query->whereHas('guru', function($query){
-                    $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-                });
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(nm_mata_evaluasi) LIKE ?', [$needle])
+                    ->orWhereHas('pembelajaran', function($q) use ($needle){
+                        $q->whereHas('guru', function($gq) use ($needle){
+                            $gq->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                        });
+                    });
             });
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);        

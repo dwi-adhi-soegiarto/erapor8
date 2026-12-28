@@ -19,11 +19,11 @@ class LegerViewController extends Controller
     private function denyIfNotAdmin(Request $request): ?JsonResponse
     {
         $user = $request->user();
-        $semester = Semester::where('periode_aktif', 1)->first() ?? Semester::first();
-        $isAdmin = $user && (
-            ($semester && $user->hasRole('admin', $semester->nama))
-            || $user->hasRole('admin')
-        );
+        $semester = Semester::where('periode_aktif', 1)->first();
+        $isAdmin = $user
+            && !empty($user->sekolah_id)
+            && $semester
+            && $user->hasRole('admin', $semester->nama);
 
         if (! $isAdmin) {
             return response()->json([
@@ -65,6 +65,7 @@ class LegerViewController extends Controller
             'sekolah_id.required' => 'Identitas sekolah wajib diisi.',
             'semester_id.required' => 'Identitas semester wajib diisi.',
         ]);
+        $validated['sekolah_id'] = (string) $request->user()->sekolah_id;
 
         try {
             $rombels = RombonganBelajar::query()
@@ -108,6 +109,7 @@ class LegerViewController extends Controller
             'jenis.in' => 'Jenis leger harus semester atau akhir.',
             'mode.in' => 'Mode tampilan harus fork atau breakdown.',
         ]);
+        $validated['sekolah_id'] = (string) $request->user()->sekolah_id;
 
         $rombel = RombonganBelajar::query()
             ->where('rombongan_belajar_id', $validated['rombongan_belajar_id'])
@@ -584,6 +586,7 @@ class LegerViewController extends Controller
         }
 
         $validated = $this->validateSummaryRequest($request);
+        $validated['sekolah_id'] = (string) $request->user()->sekolah_id;
 
         try {
             $dataset = $this->collectSummaryDataset($validated);
@@ -714,6 +717,7 @@ class LegerViewController extends Controller
         }
 
         $validated = $this->validateSummaryRequest($request);
+        $validated['sekolah_id'] = (string) $request->user()->sekolah_id;
 
         try {
             $dataset = $this->collectSummaryDataset($validated);

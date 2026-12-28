@@ -18,7 +18,8 @@ class AuditLogController extends Controller
     private function ensureAdmin(Request $request): ?JsonResponse
     {
         $user = $request->user();
-        if (!$user || !$user->hasRole('admin')) {
+        $semester = \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole('admin', $semester->nama)) {
             return response()->json([
                 'message' => 'Akses ditolak. Fitur ini hanya untuk Admin.',
             ], 403);

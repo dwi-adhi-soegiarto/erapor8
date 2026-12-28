@@ -6,10 +6,10 @@ use App\Http\Controllers\DownloadController;
 use App\Http\Controllers\SocialAuthController;
 //http://erapor7.test/downloads/template-sumatif-lingkup-materi/eced7be6-7317-4b77-80cc-a47c76d894cd
 Route::group(['prefix' => 'downloads'], function () {
-    Route::get('/template-tp/{id?}/{rombongan_belajar_id?}/{pembelajaran_id?}', [DownloadController::class, 'template_tp']);
-    Route::get('/template-sumatif-lingkup-materi/{pembelajaran_id?}', [DownloadController::class, 'template_sumatif_lingkup_materi'])->name('template-sumatif-lingkup-materi');
-    Route::get('/template-sumatif-akhir-semester/{pembelajaran_id?}', [DownloadController::class, 'template_sumatif_akhir_semester'])->name('template-sumatif-akhir-semester');
-    Route::get('/template-nilai-akhir/{pembelajaran_id?}', [DownloadController::class, 'template_nilai_akhir'])->name('template-nilai-akhir');
+    Route::get('/template-tp/{id?}/{rombongan_belajar_id?}/{pembelajaran_id?}', [DownloadController::class, 'template_tp'])->middleware('signed:relative')->name('template-tp');
+    Route::get('/template-sumatif-lingkup-materi/{pembelajaran_id?}', [DownloadController::class, 'template_sumatif_lingkup_materi'])->middleware('signed:relative')->name('template-sumatif-lingkup-materi');
+    Route::get('/template-sumatif-akhir-semester/{pembelajaran_id?}', [DownloadController::class, 'template_sumatif_akhir_semester'])->middleware('signed:relative')->name('template-sumatif-akhir-semester');
+    Route::get('/template-nilai-akhir/{pembelajaran_id?}', [DownloadController::class, 'template_nilai_akhir'])->middleware('signed:relative')->name('template-nilai-akhir');
     Route::get('/leger-nilai-kurmer/{rombongan_belajar_id}/{sekolah_id}/{semester_id}', [DownloadController::class, 'unduh_leger_nilai_kurmer'])->middleware('signed:relative')->name('unduh-leger-nilai-kurmer');
     Route::get('/leger-nilai-bulk/{sekolah_id}/{semester_id}', [DownloadController::class, 'unduh_leger_nilai_bulk_semua'])->middleware('signed:relative')->name('unduh-leger-nilai-bulk-semua');
     Route::get('/leger-nilai-akhir/{rombongan_belajar_id}/{sekolah_id}/{semester_id}', [DownloadController::class, 'unduh_leger_nilai_akhir'])->middleware('signed:relative')->name('unduh-leger-nilai-akhir');
@@ -35,10 +35,7 @@ Route::group(['prefix' => 'cetak'], function () {
     Route::get('/rapor-akademik/{peserta_didik_id}/{sekolah_id}/{semester_id}', [CetakController::class, 'rapor_akademik'])->middleware('signed:relative')->name('rapor-akademik');
     Route::get('/rapor-cover/{peserta_didik_id}/{sekolah_id}/{semester_id}', [CetakController::class, 'rapor_cover'])->middleware('signed:relative')->name('rapor-cover-new');
     Route::get('/rapor-pelengkap/{peserta_didik_id}/{sekolah_id}/{semester_id}', [CetakController::class, 'rapor_pelengkap'])->middleware('signed:relative')->name('rapor-pelengkap');
-    // Bulk rapor routes
-    Route::post('/bulk-rapor', [CetakController::class, 'bulk_rapor'])->name('bulk-rapor');
-    Route::post('/bulk-rapor/queue', [CetakController::class, 'bulk_rapor_queue'])->name('bulk-rapor-queue');
-    Route::get('/bulk-rapor/status/{job_id}', [CetakController::class, 'bulk_rapor_status'])->name('bulk-rapor-status');
+    // Bulk rapor API routes live under auth:sanctum in routes/api.php.
     Route::get('/bulk-rapor/download/{job_id}', [CetakController::class, 'bulk_rapor_download'])->middleware('signed:relative')->name('bulk-rapor-download');
     Route::get('/sepuluh-besar/{sekolah_id}', [\App\Http\Controllers\SepuluhBesarController::class, 'pdf'])->middleware('signed:relative')->name('sepuluh-besar-pdf');
     

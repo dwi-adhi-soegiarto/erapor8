@@ -144,8 +144,8 @@ class MonitoringController extends Controller
                 'tema',
             ]);
         })
-        ->orderBy(request()->sortby, request()->sortbydesc)
-        ->orderBy('nama', request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['nama', 'tingkat', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
+        ->orderBy('nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query){
             $query->where('nama', 'ILIKE', '%' . request()->q . '%');
         })->paginate(request()->per_page);
@@ -166,8 +166,8 @@ class MonitoringController extends Controller
             $query->has('nilai_ekstrakurikuler');
          }
       ])
-      ->orderBy(request()->sortby, request()->sortbydesc)
-      ->orderBy('nama', request()->sortbydesc)
+      ->orderBy(in_array(request()->sortby, ['nama', 'tingkat', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
+      ->orderBy('nama', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
       ->when(request()->q, function($query){
          $query->where('nama', 'ILIKE', '%' . request()->q . '%');
       })->paginate(request()->per_page);
@@ -189,7 +189,7 @@ class MonitoringController extends Controller
                     $query->select('guru_id', 'nama', 'email', 'gelar_depan', 'gelar_belakang', 'photo');
                 },
         ])->withCount('pd')
-        ->orderBy(request()->sortby, request()->sortbydesc)
+        ->orderBy(in_array(request()->sortby, ['tanggal_sertifikat', 'created_at', 'updated_at'], true) ? request()->sortby : 'created_at', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query) {
                 $query->whereHas('paket_ukk', function($query){
                 $query->where('nama_paket_id', 'ILIKE', '%' . request()->q . '%');
@@ -205,17 +205,15 @@ class MonitoringController extends Controller
         })->with([
             'rombongan_belajar',
             'akt_pd.dudi'
-        ])->withCount('pd_pkl')->orderBy(request()->sortby, request()->sortbydesc)
+        ])->withCount('pd_pkl')->orderBy(in_array(request()->sortby, ['tanggal_mulai', 'tanggal_selesai', 'created_at', 'updated_at'], true) ? request()->sortby : 'created_at', strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc')
         ->when(request()->q, function($query){
-            $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('wali_kelas', function($query){
-                $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('jurusan_sp', function($query){
-                $query->where('nama_jurusan_sp', 'ILIKE', '%' . request()->q . '%');
-            });
-            $query->orWhereHas('kurikulum', function($query){
-                $query->where('nama_kurikulum', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereHas('rombongan_belajar', function($q) use ($needle){
+                    $q->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                })->orWhereHas('akt_pd', function($q) use ($needle){
+                    $q->whereRaw('LOWER(judul_akt_pd) LIKE ?', [$needle]);
+                });
             });
         })->paginate(request()->per_page);
         return $data;
