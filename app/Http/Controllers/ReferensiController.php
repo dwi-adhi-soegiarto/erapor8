@@ -36,7 +36,36 @@ use Storage;
 
 class ReferensiController extends Controller
 {
+    private function authorizeReferensiWrite()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'guru', 'wali', 'pembimbing', 'pembina_ekskul', 'asesor'], $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses untuk mengubah data referensi.',
+            ], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+
+        return null;
+    }
+    private function enforceReferensiSchool()
+    {
+        $user = request()->user();
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+
+        return null;
+    }
     public function index(){
+        if ($denied = $this->enforceReferensiSchool()) {
+            return $denied;
+        }
         $data = MataPelajaran::whereHas('pembelajaran', function($query){
             $query->where('sekolah_id', request()->sekolah_id);
             $query->where('semester_id', request()->semester_id);
@@ -271,6 +300,9 @@ class ReferensiController extends Controller
         };
     }
     public function get_data(){
+        if ($denied = $this->enforceReferensiSchool()) {
+            return $denied;
+        }
         $data = [];
         if(request()->data == 'rombel'){
             $mata_pelajaran_id = NULL;
@@ -649,6 +681,9 @@ class ReferensiController extends Controller
         return $kurikulum;
     }
     public function save_kd(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         request()->validate(
             [
                 'tingkat' => 'required_if:add_kd,1',
@@ -746,6 +781,9 @@ class ReferensiController extends Controller
         return response()->json($data);
     }
     public function update_kd(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $insert = NULL;
         $kd = KompetensiDasar::find(request()->kompetensi_dasar_id);
         if(request()->mata_pelajaran_id){
@@ -811,6 +849,9 @@ class ReferensiController extends Controller
         return response()->json(['status' => 'success', 'data' => $data]);
     }
     public function save_cp(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         request()->validate(
             [
                 'tingkat' => 'required',
@@ -870,6 +911,9 @@ class ReferensiController extends Controller
         return $insert;
     }
     public function update_cp(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $find = CapaianPembelajaran::find(request()->cp_id);
         $find->aktif = (request()->aktif) ? 0 : 1;
         $text = (request()->aktif) ? 'Data CP berhasil di non aktifkan!' : 'Data CP berhasil di aktifkan!';
@@ -946,6 +990,9 @@ class ReferensiController extends Controller
         return $callback;
     }
     public function hapus_tp(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $find = TujuanPembelajaran::find(request()->tp_id);
         if(!$find){
             return response()->json([
@@ -982,6 +1029,9 @@ class ReferensiController extends Controller
         return response()->json($data);
     }
     public function save_tp(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $data = [
             'color' => 'error',
             'title' => 'Gagal!',
@@ -1178,6 +1228,9 @@ class ReferensiController extends Controller
         return response()->json(['status' => 'success', 'data' => $data]);
     }
     public function update_ukk(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $insert = 0;
         $text = 'Data Paket UKK berhasil diperbaharui';
         $find = PaketUkk::find(request()->paket_ukk_id);
@@ -1213,6 +1266,9 @@ class ReferensiController extends Controller
         return response()->json($data);
     }
     public function save_ukk(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
         $insert = 0;
         $text = 'Data Paket UKK';
         if(request()->data == 'add'){

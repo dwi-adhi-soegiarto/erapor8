@@ -11,12 +11,34 @@ use App\Models\CatatanBudayaKerja;
 
 class ProjekController extends Controller
 {
+    private function authorizeProjek()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'guru-p5', 'guru', 'wali'], $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses P5/Projek.',
+            ], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+
+        return null;
+    }
     public function index(){
-        $data = RencanaBudayaKerja::withWhereHas('pembelajaran', function($query){
+        if ($denied = $this->authorizeProjek()) {
+            return $denied;
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
+        $sortBy = in_array(request()->sortby, ['nama_penilaian', 'no_urut', 'created_at', 'updated_at'], true) ? request()->sortby : 'created_at';
+        $sortDir = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
+        $data = RencanaBudayaKerja::withWhereHas('pembelajaran', function($query) use ($sekolahId){
             $query->with(['rombongan_belajar' => function($query){
                 $query->select('rombongan_belajar_id', 'nama');
             }]);
-            $query->where('sekolah_id', request()->sekolah_id);
+            $query->where('sekolah_id', $sekolahId);
 			$query->where('semester_id', request()->semester_id);
             $query->whereHas('induk', function($query){
                 $query->where('guru_id', request()->guru_id);
@@ -24,19 +46,25 @@ class ProjekController extends Controller
             });
         })
         ->withCount('aspek_budaya_kerja')
-        ->orderBy(request()->sortby, request()->sortbydesc)
-        ->when(request()->q, function($query) {
-            $query->where('nama_penilaian', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhereHas('pembelajaran', function($query){
-                $query->whereNotNull('kelompok_id');
-                $query->whereNotNull('no_urut');
-                $query->where('sekolah_id', request()->sekolah_id);
-                $query->where('nama_mata_pelajaran', 'ILIKE', '%' . request()->q . '%');
+        ->orderBy($sortBy, $sortDir)
+        ->when(request()->q, function($query) use ($sekolahId) {
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle, $sekolahId){
+                $search->whereRaw('LOWER(nama_penilaian) LIKE ?', [$needle]);
+                $search->orWhereHas('pembelajaran', function($query) use ($needle, $sekolahId){
+                    $query->whereNotNull('kelompok_id');
+                    $query->whereNotNull('no_urut');
+                    $query->where('sekolah_id', $sekolahId);
+                    $query->whereRaw('LOWER(nama_mata_pelajaran) LIKE ?', [$needle]);
+                });
             });
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);
     }
     public function save(){
+        if ($denied = $this->authorizeProjek()) {
+            return $denied;
+        }
         $insert = 0;
         $text = 'Unknow';
         if(request()->data == 'rencana'){
@@ -138,15 +166,33 @@ class ProjekController extends Controller
         return response()->json($data);
     }
     public function show(){
-        $data = RencanaBudayaKerja::with(['pembelajaran.rombongan_belajar', 'aspek_budaya_kerja'])->find(request()->rencana_budaya_kerja_id);
+        if ($denied = $this->authorizeProjek()) {
+            return $denied;
+        }
+        $data = RencanaBudayaKerja::where('sekolah_id', request()->user()->sekolah_id)
+            ->with(['pembelajaran.rombongan_belajar', 'aspek_budaya_kerja'])
+            ->find(request()->rencana_budaya_kerja_id);
+        if (!$data) {
+            return response()->json(['message' => 'Rencana projek tidak ditemukan pada sekolah ini.'], 404);
+        }
         return response()->json($data);
     }
     public function hapus(){
+        if ($denied = $this->authorizeProjek()) {
+            return $denied;
+        }
         $deleted = FALSE;
         $text = 'Unknow';
         if(request()->data == 'rencana'){
             $text = 'Rencana Penilaian P5';
-            $find = RencanaBudayaKerja::find(request()->rencana_budaya_kerja_id);
+            $find = RencanaBudayaKerja::where('sekolah_id', request()->user()->sekolah_id)->find(request()->rencana_budaya_kerja_id);
+            if (!$find) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => $text.' tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
             $deleted = $find->delete();
         }
         if($deleted){

@@ -12,34 +12,70 @@ use App\Models\Agama;
 
 class PtkController extends Controller
 {
+    private function authorizePtk()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Hanya Administrator, Waka, atau TU yang memiliki akses data PTK.',
+            ], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+
+        return null;
+    }
     public function index(){
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
+        $sortBy = in_array(request()->sortby, ['nama', 'nuptk', 'nip', 'email', 'created_at', 'updated_at'], true) ? request()->sortby : 'nama';
+        $sortDir = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
         $data = Ptk::where(function($query){
             $query->whereIn('jenis_ptk_id', jenis_gtk(request()->jenis_gtk));
-            $query->where('sekolah_id', request()->sekolah_id);
+            $query->where('sekolah_id', request()->user()->sekolah_id);
             $query->whereDoesntHave('ptk_keluar', function($query){
                 $query->where('semester_id', request()->semester_id);
             });
         })->with(['sekolah' => function($query){
             $query->select('sekolah_id', 'nama');
-        }])->orderBy(request()->sortby, request()->sortbydesc)
+        }])->orderBy($sortBy, $sortDir)
         ->when(request()->q, function($query) {
-            $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-            $query->orWhere('nuptk', 'ILIKE', '%' . request()->q . '%');
+            $needle = '%' . mb_strtolower((string) request()->q) . '%';
+            $query->where(function($search) use ($needle){
+                $search->whereRaw('LOWER(nama) LIKE ?', [$needle])
+                    ->orWhereRaw('LOWER(nuptk) LIKE ?', [$needle]);
+            });
         })->paginate(request()->per_page);
         return response()->json(['status' => 'success', 'data' => $data]);
     }
     public function show(){
-        $ptk = Ptk::with(['agama', 'dudi'])->find(request()->guru_id);
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
+        $ptk = Ptk::where('sekolah_id', request()->user()->sekolah_id)->with(['agama', 'dudi'])->find(request()->guru_id);
+        if (!$ptk) {
+            return response()->json(['color' => 'error', 'title' => 'Gagal!', 'text' => 'Data PTK tidak ditemukan pada sekolah ini.'], 404);
+        }
         $data = [
             'ptk' => $ptk,
-            'dudi' => (request()->asesor) ? Dudi::orderBy('nama')->where('sekolah_id', request()->sekolah_id)->get() : [],
+            'dudi' => (request()->asesor) ? Dudi::orderBy('nama')->where('sekolah_id', request()->user()->sekolah_id)->get() : [],
             'dudi_id' => ($ptk->dudi) ? $ptk->dudi->dudi_id : NULL,
 
         ];
         return response()->json($data);
     }
     public function update(){
-        $ptk = Ptk::find(request()->guru_id);
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
+        $ptk = Ptk::where('sekolah_id', request()->user()->sekolah_id)->find(request()->guru_id);
+        if (!$ptk) {
+            return response()->json(['color' => 'error', 'title' => 'Gagal!', 'text' => 'Data PTK tidak ditemukan pada sekolah ini.'], 404);
+        }
         $ptk->gelar_depan = request()->gelar_depan;
         $ptk->gelar_belakang = request()->gelar_belakang;
         $ptk->save();
@@ -70,6 +106,9 @@ class PtkController extends Controller
         return response()->json($data);
     }
     public function upload(){
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
         request()->validate(
             [
                 'template_excel' => 'required|mimes:xlsx',
@@ -121,6 +160,9 @@ class PtkController extends Controller
         return $result;
     }
     public function simpan(){
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
         request()->validate(
             [
                 'nama.*' => 'required',
@@ -188,7 +230,17 @@ class PtkController extends Controller
         return response()->json($data);
     }
     public function hapus(){
-        $find = Ptk::find(request()->guru_id);
+        if ($denied = $this->authorizePtk()) {
+            return $denied;
+        }
+        $find = Ptk::where('sekolah_id', request()->user()->sekolah_id)->find(request()->guru_id);
+        if (!$find) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Data '.request()->data.' tidak ditemukan',
+            ], 404);
+        }
         if($find){
             if($find->delete()){
                 $data = [
