@@ -40,7 +40,7 @@
             <li class="spasi_setengah">Laporan Ekstrakurikuler diisi berdasarkan kegiatan ekstrakurikuler yang diikuti oleh
                 peserta didik;</li>
             <li class="spasi_setengah">Ketidakhadiran diisi dengan data akumulasi ketidakhadiran peserta didik karena sakit,
-                izin, atau tanpa keterangan selama satu semester.</li>
+                izin, tanpa keterangan, atau terlambat selama satu semester.</li>
             <li class="spasi_setengah">Keterangan kenaikan kelas diisi dengan putusan apakah peserta didik naik kelas yang
                 ditentukan melalui rapat dewan guru.</li>
             <li class="spasi_setengah">Deskripsi perkembangan karakter diisi dengan simpulan perkembangan peserta didik

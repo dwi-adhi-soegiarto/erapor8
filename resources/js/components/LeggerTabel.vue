@@ -149,6 +149,7 @@ const gayaBaris = peringkat => WARNA[peringkat] ? { backgroundColor: WARNA[perin
         <th class="text-center align-middle" :rowspan="merdeka || isPpa ? 1 : 2">S</th>
         <th class="text-center align-middle" :rowspan="merdeka || isPpa ? 1 : 2">I</th>
         <th class="text-center align-middle" :rowspan="merdeka || isPpa ? 1 : 2">A</th>
+        <th class="text-center align-middle" :rowspan="merdeka || isPpa ? 1 : 2">T</th>
       </tr>
       <tr v-if="!merdeka && !isPpa">
         <template v-for="pembelajaran in pembelajaran" :key="pembelajaran.pembelajaran_id">
@@ -178,6 +179,7 @@ const gayaBaris = peringkat => WARNA[peringkat] ? { backgroundColor: WARNA[perin
         <td class="text-center">{{ item.siswa.anggota_rombel?.absensi?.sakit ?? '-' }}</td>
         <td class="text-center">{{ item.siswa.anggota_rombel?.absensi?.izin ?? '-' }}</td>
         <td class="text-center">{{ item.siswa.anggota_rombel?.absensi?.alpa ?? '-' }}</td>
+        <td class="text-center">{{ item.siswa.anggota_rombel?.absensi?.terlambat ?? '-' }}</td>
       </tr>
     </tbody>
   </VTable>

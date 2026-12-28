@@ -34,6 +34,7 @@
             <th>S</th>
             <th>I</th>
             <th>A</th>
+            <th>T</th>
         </tr>
     </thead>
     <tbody>
@@ -51,6 +52,7 @@
                 <td style="{{ $item['gaya'] }}">{{ $item['sakit'] }}</td>
                 <td style="{{ $item['gaya'] }}">{{ $item['izin'] }}</td>
                 <td style="{{ $item['gaya'] }}">{{ $item['alpa'] }}</td>
+                <td style="{{ $item['gaya'] }}">{{ $item['terlambat'] }}</td>
             </tr>
         @endforeach
     </tbody>

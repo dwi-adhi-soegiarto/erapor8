@@ -32,6 +32,7 @@ class KetidakhadiranExcelTest extends TestCase
         DB::purge('sqlite');
 
         $validFile = tempnam(sys_get_temp_dir(), 'abs_ok_').'.xlsx';
+        $legacyFile = tempnam(sys_get_temp_dir(), 'abs_old_').'.xlsx';
         $badFile = tempnam(sys_get_temp_dir(), 'abs_bad_').'.xlsx';
 
         try {
@@ -73,41 +74,63 @@ class KetidakhadiranExcelTest extends TestCase
             );
             $this->assertNotEmpty($raw);
 
-            // 2. Preview & Import valid
+            // 2. Preview & Import valid dengan kolom TERLAMBAT
             $this->writeExcel($validFile, [
                 ['TEMPLATE IMPORT KETIDAKHADIRAN — 10 AKL'],
                 ['Semester: 2026/2027 Ganjil'],
-                ['NO', 'NISN', 'NAMA PESERTA DIDIK', 'SAKIT', 'IZIN', 'ALPA', 'ANGGOTA_ROMBEL_ID'],
-                [1, '001', 'Ani', 2, 1, 0, $ar1],
-                [2, '002', 'Budi', '', 3, 1, $ar2],
+                ['NO', 'NISN', 'NAMA PESERTA DIDIK', 'SAKIT', 'IZIN', 'ALPA', 'TERLAMBAT', 'ANGGOTA_ROMBEL_ID'],
+                [1, '001', 'Ani', 2, 1, 0, 4, $ar1],
+                [2, '002', 'Budi', '', 3, 1, '', $ar2],
             ]);
 
             $preview = $service->parseAndImport($validFile, 'r-1', 'sek-1', '20261', true);
             $this->assertTrue($preview['ok']);
             $this->assertSame(2, $preview['total_valid']);
             $this->assertSame(0, $preview['saved']);
+            $this->assertSame(4, $preview['rows'][0]['terlambat']);
+            $this->assertSame(0, $preview['rows'][1]['terlambat']);
             $this->assertSame(0, DB::table('absensi')->count());
 
             $commit = $service->parseAndImport($validFile, 'r-1', 'sek-1', '20261', false);
             $this->assertTrue($commit['ok']);
             $this->assertSame(2, $commit['saved']);
             $this->assertSame(2, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('sakit'));
+            $this->assertSame(4, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('terlambat'));
             $this->assertSame(0, DB::table('absensi')->where('anggota_rombel_id', $ar2)->value('sakit'));
             $this->assertSame(3, DB::table('absensi')->where('anggota_rombel_id', $ar2)->value('izin'));
+            $this->assertSame(0, DB::table('absensi')->where('anggota_rombel_id', $ar2)->value('terlambat'));
+
+            // 2b. listSiswa mengembalikan key terlambat
+            $list = $service->listSiswa('r-1', 'sek-1', '20261')['siswa'];
+            $this->assertArrayHasKey('terlambat', $list[0]);
+            $this->assertSame(4, $list[0]['terlambat']);
+
+            // 2c. Import template lama tanpa kolom TERLAMBAT harus mempertahankan nilai lama
+            $this->writeExcel($legacyFile, [
+                ['NO', 'NISN', 'NAMA PESERTA DIDIK', 'SAKIT', 'IZIN', 'ALPA', 'ANGGOTA_ROMBEL_ID'],
+                [1, '001', 'Ani', 5, 1, 0, $ar1],
+            ]);
+            $legacy = $service->parseAndImport($legacyFile, 'r-1', 'sek-1', '20261', false);
+            $this->assertTrue($legacy['ok']);
+            $this->assertSame(5, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('sakit'));
+            $this->assertSame(4, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('terlambat'));
 
             // 3. Tolak seluruh berkas jika ada nilai tidak valid (tidak boleh partial update)
             $this->writeExcel($badFile, [
-                ['NO', 'NISN', 'NAMA PESERTA DIDIK', 'SAKIT', 'IZIN', 'ALPA', 'ANGGOTA_ROMBEL_ID'],
-                [1, '001', 'Ani', 9, 9, 9, $ar1],
-                [2, '002', 'Budi', 'abc', -1, 400, $ar2],
+                ['NO', 'NISN', 'NAMA PESERTA DIDIK', 'SAKIT', 'IZIN', 'ALPA', 'TERLAMBAT', 'ANGGOTA_ROMBEL_ID'],
+                [1, '001', 'Ani', 9, 9, 9, 9, $ar1],
+                [2, '002', 'Budi', 'abc', -1, 400, 367, $ar2],
             ]);
 
             $bad = $service->parseAndImport($badFile, 'r-1', 'sek-1', '20261', false);
             $this->assertFalse($bad['ok']);
             $this->assertCount(1, $bad['errors']);
-            $this->assertSame(2, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('sakit'));
+            $this->assertStringContainsString('Terlambat', $bad['errors'][0]['message']);
+            $this->assertSame(5, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('sakit'));
+            $this->assertSame(4, DB::table('absensi')->where('anggota_rombel_id', $ar1)->value('terlambat'));
         } finally {
             @unlink($validFile);
+            @unlink($legacyFile);
             @unlink($badFile);
             config(['database.default' => $origConnection]);
         }
@@ -162,6 +185,7 @@ class KetidakhadiranExcelTest extends TestCase
             $table->integer('sakit')->default(0);
             $table->integer('izin')->default(0);
             $table->integer('alpa')->default(0);
+            $table->integer('terlambat')->nullable();
             $table->timestamp('last_sync')->nullable();
             $table->timestamps();
         });

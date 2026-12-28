@@ -155,6 +155,10 @@
             <td>Tanpa Keterangan</td>
             <td> : {{ $get_siswa->kehadiran ? $get_siswa->kehadiran->alpa ?? 0 : 0 }} hari</td>
         </tr>
+        <tr>
+            <td>Terlambat</td>
+            <td> : {{ $get_siswa->kehadiran ? $get_siswa->kehadiran->terlambat ?? 0 : 0 }} hari</td>
+        </tr>
         </tr>
     </table>
     <br />

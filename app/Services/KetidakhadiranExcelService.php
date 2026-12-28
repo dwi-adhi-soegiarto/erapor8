@@ -67,6 +67,7 @@ class KetidakhadiranExcelService
                 'sakit' => (int) ($pd->anggota_rombel?->absensi?->sakit ?? 0),
                 'izin' => (int) ($pd->anggota_rombel?->absensi?->izin ?? 0),
                 'alpa' => (int) ($pd->anggota_rombel?->absensi?->alpa ?? 0),
+                'terlambat' => (int) ($pd->anggota_rombel?->absensi?->terlambat ?? 0),
             ])
             ->values()
             ->all();
@@ -159,6 +160,7 @@ class KetidakhadiranExcelService
             ->pluck('peserta_didik_id', 'anggota_rombel_id')
             ->all();
 
+        $hasTerlambatCol = isset($colMap['TERLAMBAT']);
         $parsedRows = [];
         $errors = [];
 
@@ -197,6 +199,7 @@ class KetidakhadiranExcelService
             $sakit = $this->parseAngka($cols[$colMap['SAKIT']] ?? null);
             $izin = $this->parseAngka($cols[$colMap['IZIN']] ?? null);
             $alpa = $this->parseAngka($cols[$colMap['ALPA']] ?? null);
+            $terlambat = $hasTerlambatCol ? $this->parseAngka($cols[$colMap['TERLAMBAT']] ?? null) : null;
 
             $rowErrors = [];
             if ($sakit === null) {
@@ -207,6 +210,9 @@ class KetidakhadiranExcelService
             }
             if ($alpa === null) {
                 $rowErrors[] = 'Alpa harus angka bulat 0-366';
+            }
+            if ($hasTerlambatCol && $terlambat === null) {
+                $rowErrors[] = 'Terlambat harus angka bulat 0-366';
             }
 
             if ($rowErrors) {
@@ -226,6 +232,7 @@ class KetidakhadiranExcelService
                 'sakit' => $sakit,
                 'izin' => $izin,
                 'alpa' => $alpa,
+                'terlambat' => $hasTerlambatCol ? $terlambat : null,
             ];
         }
 
@@ -253,17 +260,21 @@ class KetidakhadiranExcelService
 
         $saved = 0;
         if (! $preview) {
-            DB::transaction(function () use ($parsedRows, $sekolahId, &$saved) {
+            DB::transaction(function () use ($parsedRows, $sekolahId, $hasTerlambatCol, &$saved) {
                 foreach ($parsedRows as $row) {
+                    $payload = [
+                        'sekolah_id' => $sekolahId,
+                        'sakit' => $row['sakit'],
+                        'izin' => $row['izin'],
+                        'alpa' => $row['alpa'],
+                        'last_sync' => now(),
+                    ];
+                    if ($hasTerlambatCol) {
+                        $payload['terlambat'] = $row['terlambat'];
+                    }
                     Absensi::updateOrCreate(
                         ['anggota_rombel_id' => $row['anggota_rombel_id']],
-                        [
-                            'sekolah_id' => $sekolahId,
-                            'sakit' => $row['sakit'],
-                            'izin' => $row['izin'],
-                            'alpa' => $row['alpa'],
-                            'last_sync' => now(),
-                        ]
+                        $payload
                     );
                     $saved++;
                 }

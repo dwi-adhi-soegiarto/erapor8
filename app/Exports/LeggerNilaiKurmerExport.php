@@ -114,6 +114,7 @@ class LeggerNilaiKurmerExport implements FromView, ShouldAutoSize
                 'sakit' => $absensi ? $absensi->sakit : '-',
                 'izin' => $absensi ? $absensi->izin : '-',
                 'alpa' => $absensi ? $absensi->alpa : '-',
+                'terlambat' => $absensi ? ($absensi->terlambat ?? 0) : '-',
             ];
         }
         $total_urut = collect($baris)->pluck('total')->filter(fn ($total) => $total !== NULL)->sortDesc()->values();

@@ -344,7 +344,7 @@ class WalasController extends Controller
             return is_numeric($v) && $v >= 0 && $v <= 366 ? (int) round((float) $v) : null;
         };
         $salah = 0;
-        foreach(['sakit', 'izin', 'alpa'] as $jenis){
+        foreach(['sakit', 'izin', 'alpa', 'terlambat'] as $jenis){
             foreach((array) request()->{$jenis} as $v){
                 if($angka($v) === null){
                     $salah++;
@@ -355,27 +355,32 @@ class WalasController extends Controller
             return [
                 'color' => 'error',
                 'title' => 'Gagal!',
-                'text' => $salah.' isian Sakit/Izin/Alpa bukan angka 0-366. Perbaiki lalu simpan lagi. Tidak ada data yang disimpan.',
+                'text' => $salah.' isian Sakit/Izin/Alpa/Terlambat bukan angka 0-366. Perbaiki lalu simpan lagi. Tidak ada data yang disimpan.',
             ];
         }
+        $hasTerlambat = request()->has('terlambat');
         $insert = 0;
         foreach((array) request()->sakit as $anggota_rombel_id => $sakit){
             if(!Str::isUuid((string) $anggota_rombel_id)){
                 continue;
             }
             $insert++;
+            $payload = [
+                'sekolah_id' => request()->sekolah_id,
+                'sakit'      => $angka(request()->sakit[$anggota_rombel_id] ?? null),
+                'izin'       => $angka(request()->izin[$anggota_rombel_id] ?? null),
+                'alpa'       => $angka(request()->alpa[$anggota_rombel_id] ?? null),
+                'last_sync'  => now(),
+            ];
+            if ($hasTerlambat) {
+                $payload['terlambat'] = $angka(request()->terlambat[$anggota_rombel_id] ?? null);
+            }
             Absensi::updateOrCreate(
-				[
+                [
                     'anggota_rombel_id' => $anggota_rombel_id
                 ],
-				[
-					'sekolah_id' => request()->sekolah_id,
-					'sakit' 	=> $angka(request()->sakit[$anggota_rombel_id] ?? null),
-					'izin'		=> $angka(request()->izin[$anggota_rombel_id] ?? null),
-					'alpa'		=> $angka(request()->alpa[$anggota_rombel_id] ?? null),
-					'last_sync'	=> now(),
-				]
-			);
+                $payload
+            );
         }
         if($insert){
             $data = [

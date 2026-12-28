@@ -28,6 +28,7 @@ const form = ref({
   sakit: {},
   izin: {},
   alpa: {},
+  terlambat: {},
 })
 const arrayData = ref({
   siswa: [],
@@ -88,6 +89,7 @@ const fetchData = async () => {
       form.value.sakit[siswa.anggota_rombel.anggota_rombel_id] = siswa.anggota_rombel.absensi?.sakit ?? 0
       form.value.izin[siswa.anggota_rombel.anggota_rombel_id] = siswa.anggota_rombel.absensi?.izin ?? 0
       form.value.alpa[siswa.anggota_rombel.anggota_rombel_id] = siswa.anggota_rombel.absensi?.alpa ?? 0
+      form.value.terlambat[siswa.anggota_rombel.anggota_rombel_id] = siswa.anggota_rombel.absensi?.terlambat ?? 0
     })
   } catch (error) {
     console.error(error);
@@ -159,6 +161,7 @@ const onSubmit = async () => {
               <th class="text-center">Sakit</th>
               <th class="text-center">Izin</th>
               <th class="text-center">Tanpa Keterangan</th>
+              <th class="text-center">Terlambat</th>
             </tr>
           </thead>
           <tbody>
@@ -174,6 +177,9 @@ const onSubmit = async () => {
               </td>
               <td>
                 <AppTextField v-model="form.alpa[item.anggota_rombel.anggota_rombel_id]" />
+              </td>
+              <td>
+                <AppTextField v-model="form.terlambat[item.anggota_rombel.anggota_rombel_id]" />
               </td>
             </tr>
           </tbody>

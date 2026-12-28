@@ -16,6 +16,7 @@ const form = ref({
   sakit: {},
   izin: {},
   alpa: {},
+  terlambat: {},
 })
 
 const isImportDialogVisible = ref(false)
@@ -60,11 +61,12 @@ const loadSiswa = async () => {
     })
     selectedRombel.value = res?.rombel || null
     siswaList.value = res?.siswa || []
-    form.value = { sakit: {}, izin: {}, alpa: {} }
+    form.value = { sakit: {}, izin: {}, alpa: {}, terlambat: {} }
     siswaList.value.forEach((s) => {
       form.value.sakit[s.anggota_rombel_id] = s.sakit ?? 0
       form.value.izin[s.anggota_rombel_id] = s.izin ?? 0
       form.value.alpa[s.anggota_rombel_id] = s.alpa ?? 0
+      form.value.terlambat[s.anggota_rombel_id] = s.terlambat ?? 0
     })
   } catch (err) {
     console.error(err)
@@ -200,6 +202,7 @@ onMounted(async () => {
               <th class="text-center" style="width: 140px;">Sakit</th>
               <th class="text-center" style="width: 140px;">Izin</th>
               <th class="text-center" style="width: 140px;">Tanpa Keterangan</th>
+              <th class="text-center" style="width: 140px;">Terlambat</th>
             </tr>
           </thead>
           <tbody>
@@ -216,6 +219,9 @@ onMounted(async () => {
               </td>
               <td>
                 <AppTextField v-model="form.alpa[item.anggota_rombel_id]" type="number" min="0" max="366" />
+              </td>
+              <td>
+                <AppTextField v-model="form.terlambat[item.anggota_rombel_id]" type="number" min="0" max="366" />
               </td>
             </tr>
           </tbody>

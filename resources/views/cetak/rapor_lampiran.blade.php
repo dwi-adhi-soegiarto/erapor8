@@ -170,6 +170,10 @@
                             <td>Tanpa Keterangan</td>
                             <td> : {{ $pd->kehadiran ? $pd->kehadiran->alpa ?? 0 : 0 }} hari</td>
                         </tr>
+                        <tr>
+                            <td>Terlambat</td>
+                            <td> : {{ $pd->kehadiran ? $pd->kehadiran->terlambat ?? 0 : 0 }} hari</td>
+                        </tr>
                     </tbody>
                 </table>
             </td>

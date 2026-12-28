@@ -97,7 +97,7 @@ const onCommit = async () => {
       <VDivider />
       <VCardText>
         <VAlert type="info" variant="tonal" class="mb-4">
-          Gunakan berkas dari tombol <strong>Unduh Template Excel</strong>. Ubah hanya kolom <code>SAKIT</code>, <code>IZIN</code>, dan <code>ALPA</code> (angka bulat 0–366).
+          Gunakan berkas dari tombol <strong>Unduh Template Excel</strong>. Ubah hanya kolom <code>SAKIT</code>, <code>IZIN</code>, <code>ALPA</code>, dan <code>TERLAMBAT</code> (angka bulat 0–366). Template lama tanpa kolom <code>TERLAMBAT</code> tetap dapat diimpor.
         </VAlert>
 
         <VFileInput
@@ -142,6 +142,7 @@ const onCommit = async () => {
                 <th class="text-center">Sakit</th>
                 <th class="text-center">Izin</th>
                 <th class="text-center">Alpa</th>
+                <th class="text-center">Terlambat</th>
               </tr>
             </thead>
             <tbody>
@@ -150,6 +151,7 @@ const onCommit = async () => {
                 <td class="text-center">{{ row.sakit }}</td>
                 <td class="text-center">{{ row.izin }}</td>
                 <td class="text-center">{{ row.alpa }}</td>
+                <td class="text-center">{{ row.terlambat ?? '-' }}</td>
               </tr>
             </tbody>
           </VTable>
