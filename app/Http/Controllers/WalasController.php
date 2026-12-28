@@ -22,15 +22,64 @@ use Illuminate\Support\Facades\DB;
 
 class WalasController extends Controller
 {
+    private function authorizeWalas()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'tu', 'wali', 'pilihan'], $semester->nama)) {
+            return response()->json(['message' => 'Anda tidak memiliki hak akses wali kelas.'], 403);
+        }
+        $sekolahId = (string) $user->sekolah_id;
+        if (!$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+            if (request()->filled('guru_id') && request()->guru_id !== $user->guru_id) {
+                return response()->json(['message' => 'Akses ditolak.'], 403);
+            }
+            request()->merge(['guru_id' => $user->guru_id]);
+        }
+        request()->merge(['sekolah_id' => $sekolahId]);
+        return null;
+    }
     public function index(){
-        $function = str_replace('-', '_', request()->aksi);
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeWalas()) {
+            return $denied;
+        }
+        $aksi = str_replace('-', '_', (string) request()->aksi);
+        $data = match ($aksi) {
+            'catatan_sikap' => $this->catatan_sikap(),
+            'praktik_kerja_lapangan' => $this->praktik_kerja_lapangan(),
+            'ketidakhadiran' => $this->ketidakhadiran(),
+            'nilai_ekskul' => $this->nilai_ekskul(),
+            'kenaikan_kelas' => $this->kenaikan_kelas(),
+            'cetak_rapor' => $this->cetak_rapor(),
+            'unduh_legger' => $this->unduh_legger(),
+            'unduh_legger_akhir' => $this->unduh_legger_akhir(),
+            'kokurikuler' => $this->kokurikuler(),
+            'catatan_walas' => $this->catatan_walas(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Aksi tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     public function save(){
-        $aksi = str_replace('-', '_', request()->aksi);
-        $function = 'simpan_'.$aksi;
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeWalas()) {
+            return $denied;
+        }
+        $aksi = str_replace('-', '_', (string) request()->aksi);
+        $data = match ($aksi) {
+            'catatan_sikap' => $this->simpan_catatan_sikap(),
+            'praktik_kerja_lapangan' => $this->simpan_praktik_kerja_lapangan(),
+            'ketidakhadiran' => $this->simpan_ketidakhadiran(),
+            'kenaikan_kelas' => $this->simpan_kenaikan_kelas(),
+            'kokurikuler' => $this->simpan_kokurikuler(),
+            'catatan_walas' => $this->simpan_catatan_walas(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Aksi simpan tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     private function getRombel(){
@@ -182,9 +231,17 @@ class WalasController extends Controller
         return $data;
     }
     public function get_data(){
-        $aksi = str_replace('-', '_', request()->data);
-        $function = 'get_'.$aksi;
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeWalas()) {
+            return $denied;
+        }
+        $aksi = str_replace('-', '_', (string) request()->data);
+        $data = match ($aksi) {
+            'anggota_pkl' => $this->get_anggota_pkl(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Data tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     private function get_anggota_pkl(){

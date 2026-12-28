@@ -83,6 +83,10 @@ class SettingController extends Controller
                 ]
             ];
         } else {
+            if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+                return $denied;
+            }
+            request()->merge(['sekolah_id' => (string) request()->user()->sekolah_id]);
             $sekolah = Sekolah::with(['kepala_sekolah' => function($query){
                 $query->where('semester_id', request()->semester_id);
             }])->find(request()->sekolah_id);
@@ -157,6 +161,11 @@ class SettingController extends Controller
         return number_format($bytes / (1024 * 1024), 2);
     }
     public function update(Request $request){
+        if ($denied = $this->authorizeSettingAdmin($request->input('semester_id') ?: $request->input('semester_aktif'))) {
+            return $denied;
+        }
+        $sekolahId = (string) $request->user()->sekolah_id;
+        $request->merge(['sekolah_id' => $sekolahId]);
         $request->validate(
             [
                 'jabatan' => 'required',
@@ -404,13 +413,18 @@ class SettingController extends Controller
         return response()->json($data);
     }
     public function reset_setting(){
-        // sekolah_id dikirim oleh setelan per sekolah (logo dinas, gambar kop) agar sekolah lain tidak ikut terhapus.
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
+        // Setelan per sekolah agar sekolah lain tidak ikut terhapus.
         // Setelan per tahun (TTD kepala sekolah) + semester_id: hanya tahun pelajaran itu yang dihapus.
         Setting::where('key', request()->data)
-            ->when(request()->sekolah_id, fn ($query) => $query->where('sekolah_id', request()->sekolah_id))
+            ->where('sekolah_id', $sekolahId)
             ->when(request()->semester_id && in_array(request()->data, setting_per_tahun(), true),
                 fn ($query) => $query->where('semester_id', 'like', substr(request()->semester_id, 0, 4) . '_'))
             ->delete();
+        return response()->json(['color' => 'success', 'title' => 'Berhasil!', 'text' => 'Pengaturan berhasil direset.']);
     }
     /**
      * Daftar pengguna /pengaturan/pengguna.
@@ -426,12 +440,15 @@ class SettingController extends Controller
      * PD sengaja tidak memakai peran 'siswa': peran tercatat di periode saat akun dibuat, sehingga bisa kosong.
      */
     public function users(){
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
         $periode = request()->periode_aktif;
         $team = Team::where('name', $periode)->first();
         $cari = trim((string) request()->q);
         $peran = request()->role_id;
         $jenis = request()->jenis;
-        $sekolahId = request()->sekolah_id;
+        $sekolahId = (string) request()->user()->sekolah_id;
         $semesterId = request()->semester_id ?: Semester::where('nama', $periode)->value('semester_id');
         $urut = in_array(request()->sortby, ['name', 'email', 'nuptk', 'nisn'], true) ? request()->sortby : 'name';
         $arah = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
@@ -480,10 +497,10 @@ class SettingController extends Controller
      * tombol "Simpan & Pratinjau PDF" di Pengaturan Umum (tombol Simpan utama juga menyimpannya lewat update()).
      */
     public function foto_cover(Request $request){
-        $semester = Semester::find($request->semester_id);
-        if(!$semester || !$request->user()->hasRole('admin', $semester->nama)){
-            return response()->json(['color' => 'error', 'title' => 'Gagal!', 'text' => 'Hanya Administrator yang boleh mengubah pengaturan ini.'], 403);
+        if ($denied = $this->authorizeSettingAdmin($request->input('semester_id'), $request->input('periode_aktif'))) {
+            return $denied;
         }
+        $request->merge(['sekolah_id' => (string) $request->user()->sekolah_id]);
         return response()->json([
             'color' => 'success', 'title' => 'Berhasil!', 'text' => 'Ukuran & posisi pas foto disimpan.',
             'foto_cover' => $this->simpanFotoCover($request),
@@ -665,8 +682,20 @@ class SettingController extends Controller
     }
 
     public function detil_user(){
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
         $team = Team::where('name', request()->periode_aktif)->first();
-        $user = User::with(['roles'])->find(request()->user_id);
+        $user = User::with(['roles'])
+            ->where('sekolah_id', request()->user()->sekolah_id)
+            ->find(request()->user_id);
+        if (!$user) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Pengguna tidak ditemukan pada sekolah ini.',
+            ], 404);
+        }
         $user_roles = $user->rolesTeams;
         $roles = [];
         if($user->guru_id){
@@ -684,7 +713,18 @@ class SettingController extends Controller
         return response()->json($data);
     }
     public function update_user(){
-        $user = User::find(request()->user_id);
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
+        $user = User::where('sekolah_id', request()->user()->sekolah_id)
+            ->find(request()->user_id);
+        if (!$user) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Pengguna tidak ditemukan pada sekolah ini.',
+            ], 404);
+        }
         $update = NULL;
         $text_success = 'Unknow';
         $text_failed = 'Unknow';
@@ -739,8 +779,37 @@ class SettingController extends Controller
         return response()->json($data);
     }
     public function update_akses(){
-        $user = User::find(request()->user_id);
-        foreach(request()->akses as $akses){
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
+        $allowedRoles = ['waka', 'kaprog', 'internal', 'pembimbing'];
+        $aksesList = request()->input('akses');
+        if (!is_array($aksesList) || empty($aksesList)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Daftar hak akses tidak valid.',
+            ], 422);
+        }
+        foreach ($aksesList as $akses) {
+            if (!is_string($akses) || !in_array($akses, $allowedRoles, true)) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Hak akses yang dipilih tidak diizinkan.',
+                ], 422);
+            }
+        }
+        $user = User::where('sekolah_id', request()->user()->sekolah_id)
+            ->find(request()->user_id);
+        if (!$user) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Pengguna tidak ditemukan pada sekolah ini.',
+            ], 404);
+        }
+        foreach($aksesList as $akses){
             if(!$user->hasRole($akses, request()->periode_aktif)){
                 $user->addRole($akses, request()->periode_aktif);
             }
@@ -753,8 +822,23 @@ class SettingController extends Controller
         return response()->json($data);
     }
     public function generate_pengguna(){
-        $function = 'generate_'.request()->aksi;
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeSettingAdmin(request()->input('semester_id'), request()->input('periode_aktif'))) {
+            return $denied;
+        }
+        request()->merge(['sekolah_id' => (string) request()->user()->sekolah_id]);
+        $aksi = (string) request()->input('aksi');
+        $data = match ($aksi) {
+            'ptk' => $this->generate_ptk(),
+            'pd' => $this->generate_pd(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Aksi generate pengguna tidak valid.',
+            ], 422);
+        }
         return response()->json($data);
     }
     private function generate_ptk(){
@@ -1308,6 +1392,26 @@ class SettingController extends Controller
         $status_penilaian = StatusPenilaian::where('sekolah_id', request()->sekolah_id)->where('semester_id', request()->semester_id)->first();
         $data = ($status_penilaian && $status_penilaian->status) ? TRUE: FALSE;
         return response()->json($data);
+    }
+
+    private function authorizeSettingAdmin(?string $semesterId = null, ?string $periode = null)
+    {
+        $user = request()->user();
+        $semester = $semesterId
+            ? Semester::find($semesterId)
+            : ($periode ? Semester::where('nama', $periode)->first() : null);
+        if (!$semester) {
+            $semester = Semester::where('periode_aktif', 1)->first();
+        }
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole('admin', $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Hanya Administrator yang memiliki akses ke pengaturan ini.',
+            ], 403);
+        }
+
+        return null;
     }
 
     private function authorizeSyncTokenAdmin(Request $request): ?\Illuminate\Http\JsonResponse

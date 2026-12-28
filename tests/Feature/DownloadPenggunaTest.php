@@ -122,6 +122,11 @@ class DownloadPenggunaTest extends TestCase
         $sekolah = Sekolah::firstOrFail();
         $semester = Semester::where('periode_aktif', 1)->firstOrFail();
         $admin = User::where('sekolah_id', $sekolah->sekolah_id)->firstOrFail();
+        $adminRole = \App\Models\Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+        $team = \App\Models\Team::firstOrCreate(['name' => $semester->nama], ['display_name' => $semester->nama]);
+        if (!$admin->hasRole('admin', $team)) {
+            $admin->addRole($adminRole, $team);
+        }
         $target = $this->createPtkUser($sekolah, $semester, [
             'is_default_password' => false,
         ]);

@@ -419,6 +419,14 @@ class PklPembimbingFilterTest extends TestCase
         ]);
 
         $user = User::first();
+        $semesterModel = Semester::find($semesterId);
+        if ($user && $semesterModel) {
+            $adminRole = \App\Models\Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+            $team = \App\Models\Team::firstOrCreate(['name' => $semesterModel->nama], ['display_name' => $semesterModel->nama]);
+            if (!$user->hasRole('admin', $team)) {
+                $user->addRole($adminRole, $team);
+            }
+        }
 
         return compact(
             'user',

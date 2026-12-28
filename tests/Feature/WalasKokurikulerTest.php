@@ -118,6 +118,15 @@ class WalasKokurikulerTest extends TestCase
             ]);
         }
 
+        $semesterModel = \App\Models\Semester::find($semesterId);
+        if ($semesterModel) {
+            $waliRole = \App\Models\Role::firstOrCreate(['name' => 'wali'], ['display_name' => 'Wali Kelas']);
+            $team = \App\Models\Team::firstOrCreate(['name' => $semesterModel->nama], ['display_name' => $semesterModel->nama]);
+            if (!$userWalas->hasRole('wali', $team)) {
+                $userWalas->addRole($waliRole, $team);
+            }
+        }
+
         return compact('sekolahId', 'semesterId', 'guruWalas', 'userWalas', 'rombel', 'anggota');
     }
 
@@ -143,6 +152,15 @@ class WalasKokurikulerTest extends TestCase
         }
 
         // Semester lama (sebelum PPA Revisi) tetap mengembalikan is_new_ppa = false
+        // Uji semester lama (20242): wali kelas juga memiliki role wali di semester tersebut
+        $semLama = \App\Models\Semester::find('20242');
+        if ($semLama) {
+            $waliRole = \App\Models\Role::firstOrCreate(['name' => 'wali'], ['display_name' => 'Wali Kelas']);
+            $teamLama = \App\Models\Team::firstOrCreate(['name' => $semLama->nama], ['display_name' => $semLama->nama]);
+            if (!$f['userWalas']->hasRole('wali', $teamLama)) {
+                $f['userWalas']->addRole($waliRole, $teamLama);
+            }
+        }
         $resLama = $this->actingAs($f['userWalas'])->getJson('/api/walas?' . http_build_query([
             'aksi' => 'kokurikuler',
             'guru_id' => $f['guruWalas']->guru_id,

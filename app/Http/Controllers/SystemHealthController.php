@@ -21,7 +21,10 @@ class SystemHealthController extends Controller
         }
 
         $semesterId = (string) ($request->query('semester_id') ?: Semester::where('periode_aktif', 1)->value('semester_id'));
-        $sekolahId = $request->query('sekolah_id') ?: $request->user()?->sekolah_id;
+        $sekolahId = (string) ($request->user()?->sekolah_id ?? '');
+        if ($sekolahId === '') {
+            return response()->json(['message' => 'Akses ditolak: akun tidak terhubung ke sekolah.'], 403);
+        }
 
         return response()->json($this->service->diagnostics($sekolahId, $semesterId));
     }

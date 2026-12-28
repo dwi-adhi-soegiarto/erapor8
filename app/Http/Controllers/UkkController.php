@@ -10,7 +10,25 @@ use App\Models\PesertaDidik;
 
 class UkkController extends Controller
 {
+    private function authorizeUkk()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'tu', 'guru', 'asesor'], $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses UKK.',
+            ], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+        return null;
+    }
     public function index(){
+        if ($denied = $this->authorizeUkk()) {
+            return $denied;
+        }
         if(request()->isMethod('POST')){
             $data = [];
             if(request()->data == 'rencana'){
@@ -64,6 +82,9 @@ class UkkController extends Controller
         }
     }
     public function save(){
+        if ($denied = $this->authorizeUkk()) {
+            return $denied;
+        }
         $insert = 0;
         $text = 'Unknow';
         if(request()->data == 'rencana'){
@@ -160,11 +181,25 @@ class UkkController extends Controller
         return response()->json($data);
     }
     public function hapus(){
+        if ($denied = $this->authorizeUkk()) {
+            return $denied;
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
         $insert = 0;
         $text = 'Unknow';
         if(request()->data == 'rencana'){
             $text = 'Perencanaan Penilaian UKK';
-            $insert = RencanaUkk::where('rencana_ukk_id', request()->rencana_ukk_id)->delete();
+            $rencana = RencanaUkk::where('sekolah_id', $sekolahId)
+                ->where('rencana_ukk_id', request()->rencana_ukk_id)
+                ->first();
+            if (!$rencana) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => $text.' tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
+            $insert = $rencana->delete();
         }
         if($insert){
             $data = [
@@ -183,8 +218,11 @@ class UkkController extends Controller
         return response()->json($data);
     }
     public function show(){
+        if ($denied = $this->authorizeUkk()) {
+            return $denied;
+        }
         $data = [
-            'rencana' => RencanaUkk::with(['paket_ukk', 'guru_internal' => function($query){
+            'rencana' => RencanaUkk::where('sekolah_id', request()->user()->sekolah_id)->with(['paket_ukk', 'guru_internal' => function($query){
                 $query->select('guru_id', 'nama', 'gelar_depan', 'gelar_belakang', 'photo', 'email');
             }, 'guru_eksternal' => function($query){
                 $query->select('guru_id', 'nama', 'gelar_depan', 'gelar_belakang', 'photo', 'email');

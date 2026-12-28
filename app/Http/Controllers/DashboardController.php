@@ -21,6 +21,9 @@ class DashboardController extends Controller
     public function index()
     {
         $user = auth()->user();
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak: akun tidak terhubung ke sekolah.'], 403);
+        }
         if($user->hasRole(['admin', 'tu'], request()->periode_aktif)){
             $data = $this->dashboard_admin();
         } elseif($user->hasRole('guru', request()->periode_aktif)){
@@ -83,6 +86,7 @@ class DashboardController extends Controller
      return response()->json($data);
    }
     private function dashboard_admin(){
+        $sekolahId = (string) request()->user()?->sekolah_id;
         $sekolah = Sekolah::with(['kepala_sekolah' => function($query){
             $query->where('semester_id', request()->semester_id);
         }])->withCount([
@@ -98,43 +102,51 @@ class DashboardController extends Controller
                     $query->where('jenis_rombel', 1);
                 });
             },
-            'nilai_akhir' => function($query){
-                $query->whereHas('pembelajaran', function($query){
-                    $query->where('sekolah_id', request()->sekolah_id);
+            'nilai_akhir' => function($query) use ($sekolahId){
+                $query->whereHas('pembelajaran', function($query) use ($sekolahId){
+                    $query->where('sekolah_id', $sekolahId);
                     $query->where('semester_id', request()->semester_id);
                 });
             },
-            'cp' => function($query){
-                $query->whereHas('pembelajaran', function($query){
-                    $query->where('sekolah_id', request()->sekolah_id);
+            'cp' => function($query) use ($sekolahId){
+                $query->whereHas('pembelajaran', function($query) use ($sekolahId){
+                    $query->where('sekolah_id', $sekolahId);
                     $query->where('semester_id', request()->semester_id);
                 });
             },
-            'nilai_projek' => function($query){
-                $query->whereHas('anggota_rombel', function($query){
-                    $query->where('sekolah_id', request()->sekolah_id);
+            'nilai_projek' => function($query) use ($sekolahId){
+                $query->whereHas('anggota_rombel', function($query) use ($sekolahId){
+                    $query->where('sekolah_id', $sekolahId);
                     $query->where('semester_id', request()->semester_id);
                 });
                 $query->whereNotNull('rencana_budaya_kerja_id');
             }
-        ])->find(request()->sekolah_id);
+        ])->find($sekolahId);
+        if (!$sekolah) {
+            return [
+                'sekolah' => null,
+                'rekap' => [],
+                'status_penilaian' => false,
+                'helpdesk' => [],
+            ];
+        }
         $status_penilaian = StatusPenilaian::firstOrCreate(
             [
-                'sekolah_id' => request()->sekolah_id,
+                'sekolah_id' => $sekolahId,
                 'semester_id' => request()->semester_id,
             ],
             ['status' => 1]
         );
-         $tp = TujuanPembelajaran::where(function($query){
-            $query->whereHas('cp', function($query){
-               $query->whereHas('pembelajaran', function($query){
-                  $query->where('sekolah_id', request()->sekolah_id);
+         $tp = TujuanPembelajaran::where(function($query) use ($sekolahId){
+            $query->whereHas('cp', function($query) use ($sekolahId){
+               $query->whereHas('pembelajaran', function($query) use ($sekolahId){
+                  $query->where('sekolah_id', $sekolahId);
                   $query->where('semester_id', request()->semester_id);
                });
             });
-            $query->orWhereHas('kd', function($query){
-                  $query->whereHas('pembelajaran', function($query){
-                  $query->where('sekolah_id', request()->sekolah_id);
+            $query->orWhereHas('kd', function($query) use ($sekolahId){
+                  $query->whereHas('pembelajaran', function($query) use ($sekolahId){
+                  $query->where('sekolah_id', $sekolahId);
                   $query->where('semester_id', request()->semester_id);
                });
             });
@@ -383,7 +395,7 @@ class DashboardController extends Controller
           ]);
           $query->orderBy('mata_pelajaran_id');
           $query->where('semester_id', request()->semester_id);
-          $query->where('sekolah_id', request()->sekolah_id);
+          $query->where('sekolah_id', (string) request()->user()?->sekolah_id);
           $query->whereNotNull('kelompok_id');
           $query->whereNotNull('no_urut');
           $query->where(function($query){
@@ -539,11 +551,28 @@ class DashboardController extends Controller
         return response()->json($data);
     }
    public function wali_matpil(){
-      $rombel = RombonganBelajar::withCount('anggota_rombel')->where(function($query){
+      $user = request()->user();
+      if (!$user || empty($user->sekolah_id)) {
+         return response()->json(['message' => 'Akses ditolak.'], 403);
+      }
+      $semester = request()->semester_id ? Semester::find(request()->semester_id) : Semester::where('periode_aktif', 1)->first();
+      $isPrivileged = $semester && $user->hasRole(['admin', 'waka', 'tu'], $semester->nama);
+      $sekolahId = (string) $user->sekolah_id;
+      $requestedGuruId = request()->guru_id;
+      if (!$isPrivileged) {
+         if ((request()->filled('sekolah_id') && request()->sekolah_id !== $sekolahId)
+            || ($requestedGuruId && $requestedGuruId !== $user->guru_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+         }
+         $guruId = $user->guru_id;
+      } else {
+         $guruId = $requestedGuruId ?: $user->guru_id;
+      }
+      $rombel = RombonganBelajar::withCount('anggota_rombel')->where(function($query) use ($guruId, $sekolahId){
          $query->where('jenis_rombel', 16);
-         $query->where('guru_id', request()->guru_id);
+         $query->where('guru_id', $guruId);
          $query->where('semester_id', request()->semester_id);
-         $query->where('sekolah_id', request()->sekolah_id);
+         $query->where('sekolah_id', $sekolahId);
       })->first();
       $result = [];
       if($rombel){
@@ -609,25 +638,42 @@ class DashboardController extends Controller
       }
    }
    public function wali(){
-      $rombel = RombonganBelajar::withCount('anggota_rombel')->where(function($query){
+      $user = request()->user();
+      if (!$user || empty($user->sekolah_id)) {
+         return response()->json(['message' => 'Akses ditolak.'], 403);
+      }
+      $semester = request()->semester_id ? Semester::find(request()->semester_id) : Semester::where('periode_aktif', 1)->first();
+      $isPrivileged = $semester && $user->hasRole(['admin', 'waka', 'tu'], $semester->nama);
+      $sekolahId = (string) $user->sekolah_id;
+      $requestedGuruId = request()->guru_id;
+      if (!$isPrivileged) {
+         if ((request()->filled('sekolah_id') && request()->sekolah_id !== $sekolahId)
+            || ($requestedGuruId && $requestedGuruId !== $user->guru_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+         }
+         $guruId = $user->guru_id;
+      } else {
+         $guruId = $requestedGuruId ?: $user->guru_id;
+      }
+      $rombel = RombonganBelajar::withCount('anggota_rombel')->where(function($query) use ($guruId, $sekolahId){
          $query->where('jenis_rombel', 1);
-         $query->where('guru_id', request()->guru_id);
+         $query->where('guru_id', $guruId);
          $query->where('semester_id', request()->semester_id);
-         $query->where('sekolah_id', request()->sekolah_id);
+         $query->where('sekolah_id', $sekolahId);
       })->first();
       $result = [];
       $result_pilihan = [];
       $rombel_pilihan = '';
       if($rombel){
          //$rombel = $rombel->nama;
-         $pembelajaran = Pembelajaran::where(function($query){
+         $pembelajaran = Pembelajaran::where(function($query) use ($guruId, $sekolahId){
             $query->whereNotNull('kelompok_id');
             $query->whereNotNull('no_urut');
-            $query->whereHas('rombongan_belajar', function($query){
+            $query->whereHas('rombongan_belajar', function($query) use ($guruId, $sekolahId){
                $query->where('jenis_rombel', 1);
-               $query->where('guru_id', request()->guru_id);
+               $query->where('guru_id', $guruId);
                $query->where('semester_id', request()->semester_id);
-               $query->where('sekolah_id', request()->sekolah_id);
+               $query->where('sekolah_id', $sekolahId);
             });
          })->with([
             'guru' => function($query){

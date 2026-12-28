@@ -42,6 +42,11 @@ class PdController extends Controller
         };
     }
     public function index(){
+        $user = request()->user();
+        if (!$user || empty($user->sekolah_id)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
         if(request()->status == 'keluar'){
             return $this->indexKeluar();
         }
@@ -183,20 +188,66 @@ class PdController extends Controller
             $query->when(request()->rombongan_belajar_id, fn($query) => $query->where('rombongan_belajar.rombongan_belajar_id', request()->rombongan_belajar_id));
         };
     }
+    private function authorizePdAccess(?string $pesertaDidikId = null): array
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? Semester::find($semesterId) : Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'tu', 'wali'], $semester->nama)) {
+            return [null, response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses ke data peserta didik ini.',
+            ], 403)];
+        }
+        if ($pesertaDidikId === null) {
+            return [null, null];
+        }
+        $pd = PesertaDidik::where('sekolah_id', $user->sekolah_id)->find($pesertaDidikId);
+        if (!$pd) {
+            return [null, response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Peserta didik tidak ditemukan pada sekolah ini.',
+            ], 404)];
+        }
+        if (!$user->hasRole(['admin', 'waka', 'tu'], $semester->nama)) {
+            $isWaliOfPd = $user->guru_id && $pd->anggota_rombel()
+                ->where('semester_id', $semester->semester_id)
+                ->whereHas('rombongan_belajar', fn ($q) => $q->where('sekolah_id', $user->sekolah_id)->where('guru_id', $user->guru_id))
+                ->exists();
+            if (!$isWaliOfPd) {
+                return [null, response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Akses ditolak: siswa bukan anggota rombel binaan Anda.',
+                ], 403)];
+            }
+        }
+        return [$pd, null];
+    }
     public function show($id){
+        [$pd, $denied] = $this->authorizePdAccess($id);
+        if ($denied) {
+            return $denied;
+        }
         $data = [
-            'pd' => PesertaDidik::with(['agama', 'pekerjaan_ayah', 'pekerjaan_ibu', 'pekerjaan_wali'])->find($id),
+            'pd' => $pd->load(['agama', 'pekerjaan_ayah', 'pekerjaan_ibu', 'pekerjaan_wali']),
             'pekerjaan' => Pekerjaan::orderBy('pekerjaan_id')->get(),
         ];
         return response()->json($data);
     }
     public function update(){
+        [$pd, $denied] = $this->authorizePdAccess(request()->peserta_didik_id);
+        if ($denied) {
+            return $denied;
+        }
         request()->validate(
             [
                 'email' => [
                     'required', 
-                    Rule::unique('peserta_didik')->ignore(request()->peserta_didik_id, 'peserta_didik_id'),
-                    Rule::unique('users')->ignore(request()->peserta_didik_id, 'peserta_didik_id')
+                    Rule::unique('peserta_didik')->ignore($pd->peserta_didik_id, 'peserta_didik_id'),
+                    Rule::unique('users')->ignore($pd->peserta_didik_id, 'peserta_didik_id')
                 ],
                 'photo' => 'nullable|image|mimes:jpg,jpeg,png|max:10240',
             ],
@@ -208,7 +259,6 @@ class PdController extends Controller
                 'photo.max' => 'Foto maksimal 10 MB.',
             ]
         );
-        $pd = PesertaDidik::find(request()->peserta_didik_id);
         $pd->status = request()->status;
         $pd->anak_ke = request()->anak_ke;
         $pd->diterima_kelas = request()->diterima_kelas;

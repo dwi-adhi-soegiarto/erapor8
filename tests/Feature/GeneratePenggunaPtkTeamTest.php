@@ -55,6 +55,9 @@ class GeneratePenggunaPtkTeamTest extends TestCase
             'password' => bcrypt('password'),
             'last_sync' => now(),
         ]);
+        $activeSemester = \App\Models\Semester::where('periode_aktif', 1)->first();
+        $activeTeam = Team::firstOrCreate(['name' => $activeSemester->nama], ['display_name' => $activeSemester->nama]);
+        $admin->addRole('admin', $activeTeam);
 
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/setting/generate-pengguna', [

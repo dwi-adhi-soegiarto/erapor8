@@ -57,7 +57,25 @@ class PenilaianController extends Controller
         ];
         return response()->json($data);
     }
+    private function authorizePenilaian()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'guru', 'wali', 'pembina_ekskul', 'pembimbing'], $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses untuk mengubah penilaian.',
+            ], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+        return null;
+    }
     public function simpan(){
+        if ($denied = $this->authorizePenilaian()) {
+            return $denied;
+        }
         $insert = 0;
         $text = 'Unknow';
         if(request()->opsi == 'sumatif-lingkup-materi'){
@@ -295,24 +313,41 @@ class PenilaianController extends Controller
         return response()->json($data);
     }
     public function destroy(){
+        if ($denied = $this->authorizePenilaian()) {
+            return $denied;
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
         $deleted = FALSE;
         $text = 'Unknow';
         if(request()->data == 'nilai-sikap'){
             $text = 'Nilai Sikap';
-            $deleted = NilaiBudayaKerja::where('nilai_budaya_kerja_id', request()->id)->delete();
+            $row = NilaiBudayaKerja::where('sekolah_id', $sekolahId)
+                ->where('nilai_budaya_kerja_id', request()->id)
+                ->first();
+            if (!$row) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => $text.' tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
+            $deleted = $row->delete();
         }
         if(request()->data == 'nilai-ekskul'){
             $text = 'Nilai Ekstrakurikuler';
-            $deleted = NilaiEkstrakurikuler::where(function($query){
+            $deleted = NilaiEkstrakurikuler::where(function($query) use ($sekolahId){
+                $query->where('sekolah_id', $sekolahId);
                 $query->where('ekstrakurikuler_id', request()->ekstrakurikuler_id);
-                $query->whereHas('peserta_didik', function($query){
-                    $query->whereHas('anggota_rombel', function($query){
+                $query->whereHas('peserta_didik', function($query) use ($sekolahId){
+                    $query->whereHas('anggota_rombel', function($query) use ($sekolahId){
+                        $query->where('sekolah_id', $sekolahId);
                         $query->where('rombongan_belajar_id', request()->rombongan_belajar_id);
                     });
                 });
                 if(request()->rombel_id_reguler){
-                    $query->whereHas('peserta_didik', function($query){
-                        $query->whereHas('anggota_rombel', function($query){
+                    $query->whereHas('peserta_didik', function($query) use ($sekolahId){
+                        $query->whereHas('anggota_rombel', function($query) use ($sekolahId){
+                            $query->where('sekolah_id', $sekolahId);
                             $query->where('rombongan_belajar_id', request()->rombel_id_reguler);
                         });
                     });
@@ -547,32 +582,44 @@ class PenilaianController extends Controller
         return response()->json($data);
     }
     public function nilai_sikap(){
+        if ($denied = $this->authorizePenilaian()) {
+            return $denied;
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
         if(request()->route('id')){
-            $data = NilaiBudayaKerja::with(['anggota_rombel' => function($query){
+            $data = NilaiBudayaKerja::where('sekolah_id', $sekolahId)->with(['anggota_rombel' => function($query){
                 $query->with(['rombongan_belajar', 'peserta_didik']);
             }])->find(request()->route('id'));
+            if (!$data) {
+                return response()->json(['message' => 'Data nilai sikap tidak ditemukan.'], 404);
+            }
             return response()->json($data);
         } else {
-            $data = NilaiBudayaKerja::withWhereHas('anggota_rombel', function($query){
+            $sortBy = in_array(request()->sortby, ['created_at', 'updated_at', 'deskripsi'], true) ? request()->sortby : 'created_at';
+            $sortDir = strtolower((string) request()->sortbydesc) === 'asc' ? 'asc' : 'desc';
+            $data = NilaiBudayaKerja::withWhereHas('anggota_rombel', function($query) use ($sekolahId){
                 $query->whereHas('peserta_didik');
                 $query->whereHas('rombongan_belajar');
                 $query->with(['rombongan_belajar', 'peserta_didik']);
-                $query->where('sekolah_id', request()->sekolah_id);
+                $query->where('sekolah_id', $sekolahId);
                 $query->where('semester_id', request()->semester_id);
             })->where(function($query){
                 $query->where('guru_id', request()->guru_id);
                 $query->whereNotNull('deskripsi');
             })->with(['budaya_kerja', 'elemen_budaya_kerja'])
-            ->orderBy(request()->sortby, request()->sortbydesc)
+            ->orderBy($sortBy, $sortDir)
             ->when(request()->q, function($query) {
-                $query->where('deskripsi', 'ILIKE', '%' . request()->q . '%');
-                $query->orWhereHas('anggota_rombel', function($query){
-                    $query->whereHas('peserta_didik', function($query){
-                        $query->where('nama', 'ILIKE', '%' . request()->q . '%');
-                        $query->orWhere('nisn', 'ILIKE', '%' . request()->q . '%');
-                    });
-                    $query->orWhereHas('rombongan_belajar', function($query){
-                        $query->where('nama', 'ILIKE', '%' . request()->q . '%');
+                $needle = '%' . mb_strtolower((string) request()->q) . '%';
+                $query->where(function($search) use ($needle){
+                    $search->whereRaw('LOWER(deskripsi) LIKE ?', [$needle]);
+                    $search->orWhereHas('anggota_rombel', function($query) use ($needle){
+                        $query->whereHas('peserta_didik', function($query) use ($needle){
+                            $query->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                            $query->orWhereRaw('LOWER(nisn) LIKE ?', [$needle]);
+                        });
+                        $query->orWhereHas('rombongan_belajar', function($query) use ($needle){
+                            $query->whereRaw('LOWER(nama) LIKE ?', [$needle]);
+                        });
                     });
                 });
             })->paginate(request()->per_page);
@@ -580,17 +627,20 @@ class PenilaianController extends Controller
                 'status' => 'success',
                 'data' => $data,
                 'search' => request()->q,
-                'kurtilas' => RombonganBelajar::where(function($query){
+                'kurtilas' => RombonganBelajar::where(function($query) use ($sekolahId){
                     $query->whereHas('kurikulum', function($query){
-                        $query->where('nama_kurikulum', 'ILIKE', '%2013%');
+                        $query->whereRaw('LOWER(nama_kurikulum) LIKE ?', ['%2013%']);
                     });
                     $query->where('semester_id', request()->semester_id);
-                    $query->where('sekolah_id', request()->sekolah_id);
+                    $query->where('sekolah_id', $sekolahId);
                 })->first(),
             ]);
         }
     }
     public function upload_nilai(){
+        if ($denied = $this->authorizePenilaian()) {
+            return $denied;
+        }
         request()->validate(
             [
                 'template_excel' => 'mimes:xlsx', // 1MB Max

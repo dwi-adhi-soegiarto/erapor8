@@ -1013,16 +1013,45 @@ class CetakController extends Controller
 		return $pdf ? $pdf->getMpdf()->Output('', 'S') : null;
 	}
 
+	private function authorizeBulkRapor(Request $request)
+	{
+		$user = $request->user();
+		$semesterId = $request->input('semester_id');
+		$semester = $semesterId ? Semester::find($semesterId) : Semester::where('periode_aktif', 1)->first();
+		if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'wali'], $semester->nama)) {
+			return response()->json(['error' => 'Anda tidak memiliki hak akses untuk cetak rapor massal.'], 403);
+		}
+		$rombelIds = array_values(array_filter((array) $request->input('rombongan_belajar_ids', [])));
+		if (!$user->hasRole(['admin', 'waka'], $semester->nama)) {
+			if (empty($rombelIds) || empty($user->guru_id)) {
+				return response()->json(['error' => 'Rombongan belajar tidak valid.'], 403);
+			}
+			$ownedCount = RombonganBelajar::where('sekolah_id', $user->sekolah_id)
+				->where('guru_id', $user->guru_id)
+				->whereIn('rombongan_belajar_id', $rombelIds)
+				->count();
+			if ($ownedCount !== count($rombelIds)) {
+				return response()->json(['error' => 'Akses ditolak: bukan wali kelas rombel tersebut.'], 403);
+			}
+		}
+
+		return null;
+	}
+
 	/**
 	 * Bulk rapor synchronous (untuk ≤30 siswa, 1 rombel).
 	 * POST /cetak/bulk-rapor
 	 */
 	public function bulk_rapor(Request $request)
 	{
+		if ($denied = $this->authorizeBulkRapor($request)) {
+			return $denied;
+		}
+		$sekolahId = (string) $request->user()->sekolah_id;
 		\Log::info('bulk_rapor hit with: ' . json_encode($request->all()));
 		$data_siswa = $this->getSiswaForBulk(
 			$request->rombongan_belajar_ids,
-			$request->sekolah_id,
+			$sekolahId,
 			$request->semester_id,
 			$request->peserta_didik_ids
 		);
@@ -1036,10 +1065,14 @@ class CetakController extends Controller
 	 */
 	public function bulk_rapor_queue(Request $request)
 	{
+		if ($denied = $this->authorizeBulkRapor($request)) {
+			return $denied;
+		}
+		$sekolahId = (string) $request->user()->sekolah_id;
 		\Log::info('bulk_rapor_queue hit with: ' . json_encode($request->all()));
 		$siswa_list = $this->getSiswaForBulk(
 			$request->rombongan_belajar_ids,
-			$request->sekolah_id,
+			$sekolahId,
 			$request->semester_id,
 			$request->peserta_didik_ids
 		);
@@ -1071,7 +1104,7 @@ class CetakController extends Controller
 
 		$params = [
 			'siswa_list' => $siswa_list_mapped,
-			'sekolah_id' => $request->sekolah_id,
+			'sekolah_id' => $sekolahId,
 			'semester_id' => $request->semester_id,
 			'komponen' => $request->komponen ?? [],
 			'format' => $request->format ?? 'zip',

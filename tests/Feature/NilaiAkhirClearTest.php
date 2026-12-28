@@ -34,6 +34,11 @@ class NilaiAkhirClearTest extends TestCase
 
         $user = User::first();
         $this->assertNotNull($user, 'Harus ada user untuk fixture test');
+        $guruRole = \App\Models\Role::firstOrCreate(['name' => 'guru'], ['display_name' => 'Guru']);
+        $team = \App\Models\Team::firstOrCreate(['name' => $semester->nama], ['display_name' => $semester->nama]);
+        if (!$user->hasRole('guru', $team)) {
+            $user->addRole($guruRole, $team);
+        }
 
         $pd = PesertaDidik::create([
             'peserta_didik_id' => (string) Str::uuid(),

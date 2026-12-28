@@ -223,6 +223,10 @@ class SocialAuthTest extends TestCase
             'sekolah_id' => $sekolah?->sekolah_id,
             'last_sync' => now(),
         ]);
+        $activeSemester = \App\Models\Semester::where('periode_aktif', 1)->first();
+        $adminRole = \App\Models\Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+        $activeTeam = \App\Models\Team::firstOrCreate(['name' => $activeSemester->nama], ['display_name' => $activeSemester->nama]);
+        $admin->addRole($adminRole, $activeTeam);
         $guru = User::create([
             'name' => 'Guru Target',
             'email' => 'guru.target@gmail.com',
@@ -252,6 +256,10 @@ class SocialAuthTest extends TestCase
             'sekolah_id' => $sekolah?->sekolah_id,
             'last_sync' => now(),
         ]);
+        $activeSemester = \App\Models\Semester::where('periode_aktif', 1)->first();
+        $adminRole = \App\Models\Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+        $activeTeam = \App\Models\Team::firstOrCreate(['name' => $activeSemester->nama], ['display_name' => $activeSemester->nama]);
+        $admin->addRole($adminRole, $activeTeam);
         $guru = User::create([
             'name' => 'Guru Multi',
             'email' => 'guru.multi@msn.com',

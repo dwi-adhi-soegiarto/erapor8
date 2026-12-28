@@ -15,9 +15,33 @@ use App\Services\LegerService;
 
 class MonitoringController extends Controller
 {
+    private function authorizeMonitoring()
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole(['admin', 'waka', 'tu', 'wali', 'pilihan'], $semester->nama)) {
+            return response()->json(['message' => 'Anda tidak memiliki hak akses monitoring.'], 403);
+        }
+        request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
+        return null;
+    }
     public function index(){
-        $function = str_replace('-', '_', request()->data);
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeMonitoring()) {
+            return $denied;
+        }
+        $aksi = str_replace('-', '_', (string) request()->data);
+        $data = match ($aksi) {
+            'nilai_akademik' => $this->nilai_akademik(),
+            'nilai_projek' => $this->nilai_projek(),
+            'nilai_ekskul' => $this->nilai_ekskul(),
+            'nilai_ukk' => $this->nilai_ukk(),
+            'nilai_pkl' => $this->nilai_pkl(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Jenis monitoring tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     private function getRombel(){
@@ -197,9 +221,23 @@ class MonitoringController extends Controller
         return $data;
     }
     public function get_data(){
-        $getData = 'get_'.request()->data;
-        $function = str_replace('-', '_', $getData);
-        $data = $this->{$function}();
+        if ($denied = $this->authorizeMonitoring()) {
+            return $denied;
+        }
+        $aksi = str_replace('-', '_', (string) request()->data);
+        $data = match ($aksi) {
+            'semua_rombel' => $this->get_semua_rombel(),
+            'jurusan_sp' => $this->get_jurusan_sp(),
+            'siswa_by_rombels' => $this->get_siswa_by_rombels(),
+            'rombel' => $this->get_rombel(),
+            'siswa' => $this->get_siswa(),
+            'legger' => $this->get_legger(),
+            'legger_akhir' => $this->get_legger_akhir(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Jenis data monitoring tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     private function get_semua_rombel(){

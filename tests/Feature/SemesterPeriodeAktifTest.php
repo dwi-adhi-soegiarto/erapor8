@@ -57,6 +57,14 @@ class SemesterPeriodeAktifTest extends TestCase
         TahunAjaran::where('tahun_ajaran_id', '2023')->update(['periode_aktif' => 1]);
         $sekolah = Sekolah::first();
         $user = User::first();
+        $activeSemester = Semester::where('periode_aktif', 1)->first();
+        if ($user && $activeSemester) {
+            $adminRole = \App\Models\Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
+            $team = \App\Models\Team::firstOrCreate(['name' => $activeSemester->nama], ['display_name' => $activeSemester->nama]);
+            if (!$user->hasRole('admin', $team)) {
+                $user->addRole($adminRole, $team);
+            }
+        }
 
         $response = $this->actingAs($user)->getJson('/api/setting?sekolah_id=' . $sekolah->sekolah_id . '&semester_id=' . semester_id());
 

@@ -355,9 +355,21 @@ class PklController extends Controller
         return response()->json($data);
     }
     public function get_data(){
-        $aksi = str_replace('-', '_', request()->data);
-        $function = 'get_'.$aksi;
-        $data = $this->{$function}();
+        $aksi = str_replace('-', '_', (string) request()->data);
+        $data = match ($aksi) {
+            'rombel' => $this->get_rombel(),
+            'dudi' => $this->get_dudi(),
+            'akt_pd' => $this->get_akt_pd(),
+            'tp' => $this->get_tp(),
+            'detil' => $this->get_detil(),
+            'pkl' => $this->get_pkl(),
+            'siswa' => $this->get_siswa(),
+            'rapor' => $this->get_rapor(),
+            default => null,
+        };
+        if ($data === null) {
+            return response()->json(['message' => 'Data PKL tidak valid.'], 422);
+        }
         return response()->json($data);
     }
     private function get_rombel(){

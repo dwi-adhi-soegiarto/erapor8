@@ -44,7 +44,8 @@ class GeneratePenggunaPembimbingPklTest extends TestCase
         $this->assertNotNull($semester, 'Harus ada semester di database');
         $semesterId = $semester->semester_id;
         $periode = $semester->nama;
-        Team::firstOrCreate(['name' => $periode], ['display_name' => $periode]);
+        $team = Team::firstOrCreate(['name' => $periode], ['display_name' => $periode]);
+        Role::firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator']);
 
         $admin = User::create([
             'name' => 'Admin Uji PKL',
@@ -53,6 +54,7 @@ class GeneratePenggunaPembimbingPklTest extends TestCase
             'password' => bcrypt('password'),
             'last_sync' => now(),
         ]);
+        $admin->addRole('admin', $team);
 
         return [$sekolahId, $semesterId, $periode, $admin];
     }

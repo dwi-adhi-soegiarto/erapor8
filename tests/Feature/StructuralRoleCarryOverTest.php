@@ -145,6 +145,11 @@ class StructuralRoleCarryOverTest extends TestCase
         $userWaka->addRole('waka', $prevTeam);
         $userWaka->addRole('kaprog', $prevTeam);
         $userKeluar->addRole('internal', $prevTeam);
+        $newTeam = Team::firstOrCreate(
+            ['name' => $semNew->nama],
+            ['display_name' => $semNew->nama, 'description' => $semNew->nama]
+        );
+        $admin->addRole('admin', $newTeam);
 
         request()->merge(['semester_id' => $semNew->semester_id]);
 
