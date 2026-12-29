@@ -104,6 +104,23 @@ return [
             : [],
         ],
 
+        'dapodik_ro' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_DAPODIK_RO_HOST', '127.0.0.1'),
+            'port' => env('DB_DAPODIK_RO_PORT', '54532'),
+            'database' => env('DB_DAPODIK_RO_DATABASE', 'pendataan'),
+            'username' => env('DB_DAPODIK_RO_USERNAME', 'dapodik_user'),
+            'password' => env('DB_DAPODIK_RO_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => env('DB_DAPODIK_RO_SEARCH_PATH', 'public, ref, nilai'),
+            'sslmode' => env('DB_DAPODIK_RO_SSLMODE', 'prefer'),
+            'options' => [
+                \PDO::ATTR_TIMEOUT => 2,
+            ],
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

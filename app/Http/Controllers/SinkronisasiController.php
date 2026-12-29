@@ -678,6 +678,7 @@ class SinkronisasiController extends Controller
         $matevSuccess = 0;
         $matevFailed = 0;
         $matevSkipped = 0;
+        $sentEvalIds = [];
         $skippedNames = [];
         $nilaiSuccess = 0;
         $nilaiFailed = 0;
@@ -720,6 +721,7 @@ class SinkronisasiController extends Controller
                     }
 
                     $matevSuccess++;
+                    $sentEvalIds[] = (string) $matev->id_evaluasi;
                     $matev->status = 1;
                     $matev->save();
 
@@ -821,7 +823,7 @@ class SinkronisasiController extends Controller
             $user,
         );
 
-        return response()->json([
+        $responsePayload = [
             'color' => $color,
             'title' => $title,
             'text' => $text,
@@ -834,7 +836,17 @@ class SinkronisasiController extends Controller
             'errors' => $errors,
             'request' => request()->all(),
             'all_response' => $all_response,
-        ]);
+        ];
+
+        $roDiagnostic = app(\App\Services\DapodikReadOnlyDiagnosticService::class);
+        if ($roDiagnostic->isConfigured()) {
+            $responsePayload['verifikasi_db_lokal'] = $roDiagnostic->verifyPostSendNilai(
+                (string) request()->rombongan_belajar_id,
+                $sentEvalIds
+            );
+        }
+
+        return response()->json($responsePayload);
     }
     public function get_matev_rapor(){
         if ($invalid = $this->invalidSemesterResponse(request()->semester_id)) {
