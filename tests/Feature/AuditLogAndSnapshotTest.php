@@ -19,6 +19,9 @@ class AuditLogAndSnapshotTest extends TestCase
         DB::purge('sqlite');
         DB::reconnect('sqlite');
 
+        DB::statement("ATTACH DATABASE ':memory:' AS ref");
+        DB::statement('CREATE TABLE ref.semester (semester_id TEXT PRIMARY KEY, nama TEXT, tahun_ajaran_id INTEGER, semester INTEGER, periode_aktif INTEGER)');
+        DB::statement('CREATE TABLE teams (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, display_name TEXT, description TEXT, created_at TEXT, updated_at TEXT)');
         DB::statement('CREATE TABLE users (user_id TEXT PRIMARY KEY, name TEXT, email TEXT, sekolah_id TEXT, password TEXT)');
         DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, display_name TEXT, description TEXT, created_at TEXT, updated_at TEXT)');
         DB::statement('CREATE TABLE role_user (role_id INTEGER, user_id TEXT, user_type TEXT, team_id TEXT)');
@@ -31,6 +34,20 @@ class AuditLogAndSnapshotTest extends TestCase
         DB::statement('CREATE TABLE dapodik_kirim_snapshot (id INTEGER PRIMARY KEY AUTOINCREMENT, sekolah_id TEXT, semester_id TEXT, rombongan_belajar_id TEXT, pembelajaran_id TEXT, id_evaluasi TEXT, anggota_rombel_id TEXT, nilai_akhir_id TEXT, nilai_terkirim REAL, sent_at TEXT, sent_by TEXT)');
         DB::statement('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, sekolah_id TEXT, user_id TEXT, user_email TEXT, category TEXT, action TEXT, description TEXT, context_json TEXT, ip_address TEXT, created_at TEXT)');
 
+        DB::table('ref.semester')->insert([
+            'semester_id' => '20261',
+            'nama' => '2026/2027 Ganjil',
+            'tahun_ajaran_id' => 2026,
+            'semester' => 1,
+            'periode_aktif' => 1,
+        ]);
+
+        DB::table('teams')->insert([
+            'id' => 1,
+            'name' => '2026/2027 Ganjil',
+            'display_name' => '2026/2027 Ganjil',
+        ]);
+
         DB::table('roles')->insert([
             ['id' => 1, 'name' => 'admin', 'display_name' => 'Admin'],
             ['id' => 2, 'name' => 'guru', 'display_name' => 'Guru'],
@@ -42,8 +59,8 @@ class AuditLogAndSnapshotTest extends TestCase
         ]);
 
         DB::table('role_user')->insert([
-            ['role_id' => 1, 'user_id' => 'adm-1', 'user_type' => User::class],
-            ['role_id' => 2, 'user_id' => 'gru-1', 'user_type' => User::class],
+            ['role_id' => 1, 'user_id' => 'adm-1', 'user_type' => User::class, 'team_id' => '1'],
+            ['role_id' => 2, 'user_id' => 'gru-1', 'user_type' => User::class, 'team_id' => '1'],
         ]);
 
         DB::table('settings')->insert([

@@ -7,6 +7,7 @@ use App\Models\PesertaDidik;
 use App\Models\RombonganBelajar;
 use App\Models\Sekolah;
 use App\Models\Semester;
+use App\Models\Setting;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -116,12 +117,18 @@ class AnggotaEkskulReconcileTest extends TestCase
             'last_sync' => now(),
         ]);
 
-        return [$sekolah, $semester, $arActive, $arRemoved, $arReguler];
+        $syncToken = 'test-sync-token-' . Str::random(16);
+        Setting::updateOrCreate(
+            ['key' => 'synchronizer_api_token_hash', 'sekolah_id' => $sekolah->sekolah_id],
+            ['value' => hash('sha256', $syncToken)],
+        );
+
+        return [$sekolah, $semester, $arActive, $arRemoved, $arReguler, $syncToken];
     }
 
     public function test_reconcile_anggota_ekskul_soft_deletes_removed_members_without_touching_regular_rombel(): void
     {
-        [$sekolah, $semester, $arActive, $arRemoved, $arReguler] = $this->createFixture();
+        [$sekolah, $semester, $arActive, $arRemoved, $arReguler, $syncToken] = $this->createFixture();
 
         $payload = [
             [
@@ -135,6 +142,7 @@ class AnggotaEkskulReconcileTest extends TestCase
         $response = $this->withHeaders([
             'x-api-key' => $sekolah->sekolah_id,
             'x-api-npsn' => $sekolah->npsn,
+            'X-Sync-Token' => $syncToken,
         ])->postJson('/api/sinkronisasi/synchronizer', [
             'table' => 'reconcile_anggota_ekskul',
             'sekolah_id' => $sekolah->sekolah_id,
@@ -155,7 +163,7 @@ class AnggotaEkskulReconcileTest extends TestCase
 
     public function test_reconcile_anggota_ekskul_handles_empty_active_ids_when_allow_empty_is_true_and_guards_when_false(): void
     {
-        [$sekolah, $semester, $arActive, $arRemoved, $arReguler] = $this->createFixture();
+        [$sekolah, $semester, $arActive, $arRemoved, $arReguler, $syncToken] = $this->createFixture();
 
         // Without allow_empty, empty active_ids must not delete anything
         $guardPayload = [
@@ -169,6 +177,7 @@ class AnggotaEkskulReconcileTest extends TestCase
         $this->withHeaders([
             'x-api-key' => $sekolah->sekolah_id,
             'x-api-npsn' => $sekolah->npsn,
+            'X-Sync-Token' => $syncToken,
         ])->postJson('/api/sinkronisasi/synchronizer', [
             'table' => 'reconcile_anggota_ekskul',
             'sekolah_id' => $sekolah->sekolah_id,
@@ -192,6 +201,7 @@ class AnggotaEkskulReconcileTest extends TestCase
         $this->withHeaders([
             'x-api-key' => $sekolah->sekolah_id,
             'x-api-npsn' => $sekolah->npsn,
+            'X-Sync-Token' => $syncToken,
         ])->postJson('/api/sinkronisasi/synchronizer', [
             'table' => 'reconcile_anggota_ekskul',
             'sekolah_id' => $sekolah->sekolah_id,
