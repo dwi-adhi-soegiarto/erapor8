@@ -77,6 +77,9 @@ class WalasController extends Controller
             'catatan_walas' => $this->simpan_catatan_walas(),
             default => null,
         };
+        if ($data instanceof \Illuminate\Http\JsonResponse) {
+            return $data;
+        }
         if ($data === null) {
             return response()->json(['message' => 'Aksi simpan tidak valid.'], 422);
         }
@@ -245,7 +248,13 @@ class WalasController extends Controller
         return response()->json($data);
     }
     private function get_anggota_pkl(){
-        $dudi = Dudi::find(request()->dudi_id);
+        $dudi = Dudi::where('sekolah_id', request()->sekolah_id)->where('dudi_id', request()->dudi_id)->first();
+        if (!$dudi) {
+            return [
+                'dudi' => null,
+                'data_siswa' => [],
+            ];
+        }
         $callback_anggota_rombel = $this->callback_anggota_rombel($dudi->nama);
         $callback_anggota_akt_pd = function($query){
             $query->whereHas('akt_pd', function($query){
@@ -277,7 +286,14 @@ class WalasController extends Controller
                 'keterangan_prakerin.*.required' => 'Keterangan tidak boleh kosong!',
             ],
         );
-        $dudi = Dudi::find(request()->dudi_id);
+        $dudi = Dudi::where('sekolah_id', request()->sekolah_id)->where('dudi_id', request()->dudi_id)->first();
+        if (!$dudi) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Data DUDI tidak ditemukan pada sekolah ini.',
+            ], 404);
+        }
         $anggota_id = [];
         foreach(request()->lokasi_prakerin as $anggota_rombel_id => $lokasi_prakerin){
             if(isset(request()->lama_prakerin[$anggota_rombel_id]) && isset(request()->lama_prakerin[$anggota_rombel_id]) && isset(request()->keterangan_prakerin[$anggota_rombel_id])){

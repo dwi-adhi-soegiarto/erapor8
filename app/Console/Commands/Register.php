@@ -42,8 +42,8 @@ class Register extends Command
         try {
             $this->info('Proses registrasi aplikasi...');
             $response = Http::withOptions([
-                'verify' => false,
-            ])->retry(3, 100)->post('http://sync.erapor-smk.net/api/v8/register', [
+                'verify' => config('erapor.verify_ssl', true),
+            ])->retry(3, 100)->post('https://sync.erapor-smk.net/api/v8/register', [
                 'npsn' => $npsn,
                 'email' => $email,
                 'password' => $password,

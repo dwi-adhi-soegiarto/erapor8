@@ -79,7 +79,7 @@ function jam_sinkron(){
 }
 function http_client($satuan, $data_sync){
     $response = Http::withOptions([
-        'verify' => false,
+        'verify' => config('erapor.verify_ssl', true),
     ])->withHeaders([
         'x-api-key'  => $data_sync['sekolah_id'],
         'x-api-npsn' => $data_sync['npsn'] ?? NULL,
@@ -88,7 +88,7 @@ function http_client($satuan, $data_sync){
 }
 function http_dashboard($satuan, $data_sync){
     $response = Http::withOptions([
-        'verify' => false,
+        'verify' => config('erapor.verify_ssl', true),
     ])->retry(3, 100)->post(config('erapor.dashboard_url').$satuan, $data_sync);
     return $response->object();
 }
@@ -417,7 +417,7 @@ function getLastCommit(){
     $url = 'https://api.github.com/repos/eraporsmk/erapor8';
     try {
         $response = Http::withOptions([
-            'verify' => false,
+            'verify' => config('erapor.verify_ssl', true),
         ])->withToken(config('app.github_token'))->get($url);
         $result = $response->object();
         $pushed_at = Carbon::parse($result->pushed_at)->format('Y-m-d H:i:s');
@@ -430,7 +430,7 @@ function getCurrentHead(){
     $url = 'https://api.github.com/repos/eraporsmk/erapor8/commits/'.get_current_git_commit();
     try {
         $response = Http::withOptions([
-            'verify' => false,
+            'verify' => config('erapor.verify_ssl', true),
         ])->withToken(config('app.github_token'))->get($url);
         $result = $response->object();
         $pushed_at = Carbon::parse($result->commit->author->date)->format('Y-m-d H:i:s');

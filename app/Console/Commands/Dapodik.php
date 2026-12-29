@@ -682,10 +682,6 @@ class Dapodik extends Command
     }
     private function ambil_referensi($data_sync){
         return NULL;
-        //$server = 'http://jembatan.test/api';
-        $server = 'http://api.erapor-smk.net/api';
-        $response = Http::withBasicAuth('masadi', '@Bismill4h#')->post($server.'/dapodik', $data_sync);
-        return $response->object();
     }
     private function simpan_guru($data, $user, $semester){
         if($data){

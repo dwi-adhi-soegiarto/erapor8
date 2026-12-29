@@ -1013,32 +1013,30 @@ class ReferensiController extends Controller
         };
         return $callback;
     }
-    public function hapus_tp(){
-        if ($denied = $this->authorizeReferensiWrite()) {
-            return $denied;
-        }
+    private function authorizeTpOwnership($tpId)
+    {
         $user = request()->user();
         $sekolahId = (string) $user->sekolah_id;
         $guruId = (string) ($user->guru_id ?? '');
-        $find = TujuanPembelajaran::find(request()->tp_id);
-        if(!$find){
+        $find = TujuanPembelajaran::find($tpId);
+        if (!$find) {
             return response()->json([
                 'color' => 'error',
                 'title' => 'Gagal!',
                 'text' => 'Data Tujuan Pembelajaran tidak ditemukan!',
-            ]);
+            ], 404);
         }
         $mappedOtherSchool = TpMapel::where('tp_id', $find->tp_id)
             ->whereHas('pembelajaran', fn ($q) => $q->where('sekolah_id', '!=', $sekolahId))
             ->exists();
-        if($mappedOtherSchool){
+        if ($mappedOtherSchool) {
             return response()->json([
                 'color' => 'error',
                 'title' => 'Gagal!',
-                'text' => 'Tujuan Pembelajaran ini juga digunakan oleh sekolah lain dan tidak bisa dihapus.',
+                'text' => 'Tujuan Pembelajaran ini juga digunakan oleh sekolah lain dan tidak bisa diubah atau dihapus.',
             ], 403);
         }
-        if(!$this->isPrivilegedReferensiUser()){
+        if (!$this->isPrivilegedReferensiUser()) {
             $mappedOtherGuru = TpMapel::where('tp_id', $find->tp_id)
                 ->whereHas('pembelajaran', function ($q) use ($sekolahId, $guruId) {
                     $q->where('sekolah_id', $sekolahId)
@@ -1052,13 +1050,23 @@ class ReferensiController extends Controller
                         });
                 })
                 ->exists();
-            if($mappedOtherGuru){
+            if ($mappedOtherGuru) {
                 return response()->json([
                     'color' => 'error',
                     'title' => 'Gagal!',
-                    'text' => 'Tujuan Pembelajaran ini digunakan pada pembelajaran guru lain dan tidak bisa dihapus.',
+                    'text' => 'Tujuan Pembelajaran ini digunakan pada pembelajaran guru lain dan tidak bisa diubah atau dihapus.',
                 ], 403);
             }
+        }
+        return $find;
+    }
+    public function hapus_tp(){
+        if ($denied = $this->authorizeReferensiWrite()) {
+            return $denied;
+        }
+        $find = $this->authorizeTpOwnership(request()->tp_id);
+        if ($find instanceof \Illuminate\Http\JsonResponse) {
+            return $find;
         }
         // Mapping rombel (tp_mapel) boleh ikut terhapus (FK CASCADE), tapi TP yang sudah punya
         // nilai / capaian kompetensi / rencana PKL tetap ditolak agar nilai siswa tidak hilang.
@@ -1240,7 +1248,10 @@ class ReferensiController extends Controller
                     'deskripsi.required' => 'Deskripsi Tujuan Pembelajaran tidak boleh kosong!!',
                 ]
             );
-            $find = TujuanPembelajaran::find(request()->tp_id);
+            $find = $this->authorizeTpOwnership(request()->tp_id);
+            if ($find instanceof \Illuminate\Http\JsonResponse) {
+                return $find;
+            }
             $find->deskripsi = request()->deskripsi;
             if($find->save()){
                 $data = [
@@ -1260,8 +1271,48 @@ class ReferensiController extends Controller
     }
     public function bobot_penilaian(){
         if(request()->isMethod('POST')){
-            foreach(request()->all() as $pembelajaran){
-                Pembelajaran::where('pembelajaran_id', $pembelajaran['pembelajaran_id'])->update([
+            if ($denied = $this->authorizeReferensiWrite()) {
+                return $denied;
+            }
+            $user = request()->user();
+            $sekolahId = (string) $user->sekolah_id;
+            $guruId = (string) ($user->guru_id ?? '');
+            $isPrivileged = $this->isPrivilegedReferensiUser();
+            $rows = request()->all();
+            unset($rows['sekolah_id']);
+            foreach ($rows as $pembelajaran) {
+                if (!is_array($pembelajaran) || empty($pembelajaran['pembelajaran_id'])) {
+                    continue;
+                }
+                $query = Pembelajaran::where('sekolah_id', $sekolahId)
+                    ->where('pembelajaran_id', $pembelajaran['pembelajaran_id']);
+                if (!$isPrivileged) {
+                    $query->where(function ($q) use ($guruId) {
+                        $q->where('guru_id', $guruId)
+                            ->orWhere('guru_pengajar_id', $guruId);
+                    });
+                }
+                if (!$query->exists()) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Anda tidak memiliki hak akses untuk mengubah bobot penilaian pembelajaran ini.',
+                    ], 403);
+                }
+            }
+            foreach ($rows as $pembelajaran) {
+                if (!is_array($pembelajaran) || empty($pembelajaran['pembelajaran_id'])) {
+                    continue;
+                }
+                $query = Pembelajaran::where('sekolah_id', $sekolahId)
+                    ->where('pembelajaran_id', $pembelajaran['pembelajaran_id']);
+                if (!$isPrivileged) {
+                    $query->where(function ($q) use ($guruId) {
+                        $q->where('guru_id', $guruId)
+                            ->orWhere('guru_pengajar_id', $guruId);
+                    });
+                }
+                $query->update([
                     'bobot_sumatif_materi' => $pembelajaran['bobot_sumatif_materi'],
                     'bobot_sumatif_akhir' => $pembelajaran['bobot_sumatif_akhir'],
                 ]);
@@ -1377,6 +1428,17 @@ class ReferensiController extends Controller
         if ($denied = $this->authorizeReferensiWrite()) {
             return $denied;
         }
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        if(!$semester || !$user->hasRole(['admin', 'waka', 'asesor'], $semester->nama)){
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses untuk mengubah data Paket UKK.',
+            ], 403);
+        }
+        $sekolahId = (string) $user->sekolah_id;
         $insert = 0;
         $text = 'Data Paket UKK';
         if(request()->data == 'add'){
@@ -1393,7 +1455,7 @@ class ReferensiController extends Controller
             foreach(request()->nomor_paket as $key => $nomor_paket){
                 $insert = PaketUkk::create([
                     'paket_ukk_id'      => Str::uuid(),
-                    'sekolah_id'        => request()->sekolah_id,
+                    'sekolah_id'        => $sekolahId,
                     'jurusan_id'		=> request()->jurusan_id,
                     'kurikulum_id'		=> request()->kurikulum_id,
                     'kode_kompetensi'	=> request()->kurikulum_id,
@@ -1406,12 +1468,23 @@ class ReferensiController extends Controller
             }
         }
         if(request()->data == 'add_unit'){
+            $paket = PaketUkk::where('sekolah_id', $sekolahId)
+                ->where('paket_ukk_id', request()->paket_ukk_id)
+                ->first();
+            if(!$paket){
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Data Paket UKK tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
             $text = 'Unit UKK berhasil disimpan';
             foreach(request()->kode_unit as $key => $kode_unit){
                 $insert++;
                 UnitUkk::create([
                     'unit_ukk_id'   => Str::uuid(),
-                    'paket_ukk_id' 	=> request()->paket_ukk_id,
+                    'sekolah_id'    => $sekolahId,
+                    'paket_ukk_id' 	=> $paket->paket_ukk_id,
                     'kode_unit'		=> $kode_unit,
                     'nama_unit_id'		=> request()->nama_unit_id[$key],
                     'nama_unit_en'		=> request()->nama_unit_en[$key],
@@ -1420,7 +1493,16 @@ class ReferensiController extends Controller
             }
         }
         if(request()->data == 'edit'){
-            $find = PaketUkk::find(request()->paket_ukk_id);
+            $find = PaketUkk::where('sekolah_id', $sekolahId)
+                ->where('paket_ukk_id', request()->paket_ukk_id)
+                ->first();
+            if(!$find){
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Data Paket UKK tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
             $find->nomor_paket = request()->nomor_paket;
             $find->nama_paket_id = request()->nama_paket_id;
             $find->nama_paket_en = request()->nama_paket_en;
@@ -1429,11 +1511,14 @@ class ReferensiController extends Controller
                 $insert = 1;
                 $text = 'Paket UKK berhasil diperbaharui';
                 foreach(request()->unit_ukk as $unit){
-                    UnitUkk::where('unit_ukk_id', $unit['unit_ukk_id'])->update([
-                        'kode_unit'		=> $unit['kode_unit'],
-                        'nama_unit_id'		=> $unit['nama_unit_id'],
-                        'nama_unit_en'		=> $unit['nama_unit_en'],
-                    ]);
+                    UnitUkk::where('sekolah_id', $sekolahId)
+                        ->where('paket_ukk_id', $find->paket_ukk_id)
+                        ->where('unit_ukk_id', $unit['unit_ukk_id'])
+                        ->update([
+                            'kode_unit'		=> $unit['kode_unit'],
+                            'nama_unit_id'		=> $unit['nama_unit_id'],
+                            'nama_unit_en'		=> $unit['nama_unit_en'],
+                        ]);
                 }
             }
         }

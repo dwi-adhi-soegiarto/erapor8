@@ -891,7 +891,6 @@ class SettingController extends Controller
 						'password' => bcrypt($new_password),
 						'last_sync'	=> now(),
 						'sekolah_id'	=> request()->sekolah_id,
-						'password_dapo'	=> md5($new_password),
 						'guru_id'	=> $d->guru_id,
 						'default_password' => $new_password,
 						'is_default_password' => true,
@@ -1026,7 +1025,6 @@ class SettingController extends Controller
 						'password' => bcrypt($new_password),
 						'last_sync'	=> now(),
 						'sekolah_id'	=> request()->sekolah_id,
-						'password_dapo'	=> md5($new_password),
 						'peserta_didik_id'	=> $d->peserta_didik_id,
 						'default_password' => $new_password,
 						'is_default_password' => true,
@@ -1104,7 +1102,7 @@ class SettingController extends Controller
         try {
             $url = 'https://api.github.com/repos/eraporsmk/erapor8/commits';
             $response = Http::withOptions([
-                'verify' => false,
+                'verify' => config('erapor.verify_ssl', true),
             ])->withToken(config('app.github_token'))->get($url, [
                 'page' => request()->page,
                 'per_page' => request()->per_page,
