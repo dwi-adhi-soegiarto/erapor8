@@ -60,9 +60,6 @@ const tabs = [
     title: 'Github',
   }
 ]
-const formattedText = (rawText) => {
-  return rawText.replace(/\n/g, "<br />");
-}
 const navigasi = ref('next')
 const isPrev = ref(true)
 const isNext = ref(false)
@@ -128,7 +125,7 @@ const aksi = async (aksi) => {
                     second: '2-digit',
                   }) }}</td>
                   <td class="py-2">
-                    <span v-html="formattedText(item.commit.message)"></span>
+                    <span style="white-space: pre-line;">{{ item.commit.message }}</span>
                   </td>
                   <td class="text-center">
                     {{ item.commit.author.name }}

@@ -72,9 +72,56 @@ class PenilaianController extends Controller
         request()->merge(['sekolah_id' => (string) $user->sekolah_id]);
         return null;
     }
+    private function authorizePembelajaranWrite($pembelajaranId, $user, $semester, bool $isPrivileged)
+    {
+        if ($isPrivileged) {
+            return null;
+        }
+        $sekolahId = (string) $user->sekolah_id;
+        $guruId = (string) ($user->guru_id ?? '');
+        $pb = Pembelajaran::where('sekolah_id', $sekolahId)
+            ->where('pembelajaran_id', $pembelajaranId)
+            ->first();
+        if (!$pb) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Anda tidak memiliki hak akses untuk mengubah nilai pembelajaran ini.',
+            ], 403);
+        }
+        if ($guruId !== '' && ((string) $pb->guru_id === $guruId || (string) $pb->guru_pengajar_id === $guruId)) {
+            return null;
+        }
+        if ($guruId !== '' && (string) $pb->mata_pelajaran_id === '800001000') {
+            $isBimbingPd = RombonganBelajar::where('sekolah_id', $sekolahId)
+                ->where('rombongan_belajar_id', $pb->rombongan_belajar_id)
+                ->whereHas('anggota_rombel.peserta_didik.anggota_akt_pd.akt_pd.bimbing_pd', function ($q) use ($guruId) {
+                    $q->where('guru_id', $guruId);
+                })->exists();
+            if ($isBimbingPd) {
+                return null;
+            }
+        }
+        return response()->json([
+            'color' => 'error',
+            'title' => 'Gagal!',
+            'text' => 'Anda tidak memiliki hak akses untuk mengubah nilai pembelajaran milik guru lain.',
+        ], 403);
+    }
     public function simpan(){
         if ($denied = $this->authorizePenilaian()) {
             return $denied;
+        }
+        $user = request()->user();
+        $sekolahId = (string) $user->sekolah_id;
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        $isPrivileged = $semester && $user->hasRole(['admin', 'waka'], $semester->nama);
+        $opsiPembelajaran = ['sumatif-lingkup-materi', 'sumatif-akhir-semester', 'nilai-akhir', 'capaian-kompetensi', 'reset-kompetensi'];
+        if (in_array(request()->opsi, $opsiPembelajaran, true)) {
+            if ($denied = $this->authorizePembelajaranWrite(request()->pembelajaran_id, $user, $semester, (bool) $isPrivileged)) {
+                return $denied;
+            }
         }
         $insert = 0;
         $text = 'Unknow';
@@ -87,7 +134,7 @@ class PenilaianController extends Controller
                     $insert++;
                     NilaiTp::updateOrCreate(
                         [
-                            'sekolah_id' => request()->sekolah_id,
+                            'sekolah_id' => $sekolahId,
                             'anggota_rombel_id' => $anggota_rombel_id,
                             'pembelajaran_id' => request()->pembelajaran_id,
                             'tp_id' => $tp_id,
@@ -99,7 +146,7 @@ class PenilaianController extends Controller
                     );
                 } else {
                     if(Str::isUuid($anggota_rombel_id)){
-                        NilaiTp::where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('tp_id', $tp_id)->delete();
+                        NilaiTp::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('tp_id', $tp_id)->delete();
                     }
                 }
             }
@@ -115,7 +162,7 @@ class PenilaianController extends Controller
                     $insert++;
                     NilaiSumatif::updateOrCreate(
                         [
-                            'sekolah_id' => request()->sekolah_id,
+                            'sekolah_id' => $sekolahId,
                             'anggota_rombel_id' => $anggota_rombel_id,
                             'pembelajaran_id' => request()->pembelajaran_id,
                             'jenis' => $jenis,
@@ -126,7 +173,7 @@ class PenilaianController extends Controller
                         ]
                     );
                 } else {
-                    NilaiSumatif::where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('jenis', $jenis)->delete();
+                    NilaiSumatif::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('jenis', $jenis)->delete();
                 }
             }
         }
@@ -161,11 +208,11 @@ class PenilaianController extends Controller
                         ]
                     );
                 } else {
-                    NilaiAkhir::where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('kompetensi_id', $kompetensi_id)->delete();
+                    NilaiAkhir::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('kompetensi_id', $kompetensi_id)->delete();
                 }
             }
             //
-            NilaiAkhir::whereNotIn('anggota_rombel_id', $anggota_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('kompetensi_id', $kompetensi_id)->delete();
+            NilaiAkhir::where('sekolah_id', $sekolahId)->whereNotIn('anggota_rombel_id', $anggota_id)->where('pembelajaran_id', request()->pembelajaran_id)->where('kompetensi_id', $kompetensi_id)->delete();
             $first = [];
             $last = [];
             foreach(request()->kompeten as $uuid => $kompeten){
@@ -190,7 +237,7 @@ class PenilaianController extends Controller
                     if($kompeten > -1){
                         TpNilai::updateOrCreate(
                             [
-                                'sekolah_id' => request()->sekolah_id,
+                                'sekolah_id' => $sekolahId,
                                 'anggota_rombel_id' => $anggota_rombel_id,
                                 'tp_id' => $tp_id,
                                 'kompeten' => $kompeten,
@@ -198,7 +245,7 @@ class PenilaianController extends Controller
                             $update
                         );
                     } else {
-                        TpNilai::where('anggota_rombel_id', $anggota_rombel_id)->where('tp_id', $tp_id)->delete();
+                        TpNilai::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('tp_id', $tp_id)->delete();
                     }
                 }
             }
@@ -214,7 +261,7 @@ class PenilaianController extends Controller
                     $insert++;
                     DeskripsiMataPelajaran::updateOrCreate(
                         [
-                            'sekolah_id' => request()->sekolah_id,
+                            'sekolah_id' => $sekolahId,
                             'anggota_rombel_id' => $anggota_rombel_id,
                             'pembelajaran_id' => request()->pembelajaran_id,
                         ],
@@ -225,13 +272,13 @@ class PenilaianController extends Controller
                         ]
                     );
                 } else {
-                    DeskripsiMataPelajaran::where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->delete();
+                    DeskripsiMataPelajaran::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('pembelajaran_id', request()->pembelajaran_id)->delete();
                 }
             }
         }
         if(request()->opsi == 'reset-kompetensi'){
             $text = 'Capaian Kompetensi';
-            $insert = DeskripsiMataPelajaran::where('pembelajaran_id', request()->pembelajaran_id)->delete();
+            $insert = DeskripsiMataPelajaran::where('sekolah_id', $sekolahId)->where('pembelajaran_id', request()->pembelajaran_id)->delete();
         }
         if(request()->opsi == 'nilai-sikap'){
             $text = 'Nilai Sikap';
@@ -260,10 +307,19 @@ class PenilaianController extends Controller
             );
             $find = new NilaiBudayaKerja;
             if(request()->nilai_budaya_kerja_id){
-                $find = $find->find(request()->nilai_budaya_kerja_id);
+                $find = NilaiBudayaKerja::where('sekolah_id', $sekolahId)
+                    ->where('nilai_budaya_kerja_id', request()->nilai_budaya_kerja_id)
+                    ->first();
+                if(!$find){
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => $text.' tidak ditemukan pada sekolah ini.',
+                    ], 404);
+                }
             } else {
-                $find->sekolah_id = request()->sekolah_id;
-                $find->guru_id = request()->guru_id;
+                $find->sekolah_id = $sekolahId;
+                $find->guru_id = $isPrivileged ? (request()->guru_id ?: $user->guru_id) : $user->guru_id;
                 $find->anggota_rombel_id = request()->anggota_rombel_id;
                 $find->last_sync = now();
             }
@@ -292,7 +348,7 @@ class PenilaianController extends Controller
                         ]
                     );
                 } else {
-                    NilaiEkstrakurikuler::where('anggota_rombel_id', $anggota_rombel_id)->where('ekstrakurikuler_id', request()->ekstrakurikuler_id)->delete();
+                    NilaiEkstrakurikuler::where('sekolah_id', $sekolahId)->where('anggota_rombel_id', $anggota_rombel_id)->where('ekstrakurikuler_id', request()->ekstrakurikuler_id)->delete();
                 }
             }
         }
@@ -643,7 +699,7 @@ class PenilaianController extends Controller
         }
         request()->validate(
             [
-                'template_excel' => 'mimes:xlsx', // 1MB Max
+                'template_excel' => 'required|mimes:xlsx|max:2048',
             ],
             [
                 'template_excel.mimes' => 'File harus berupa file dengan ekstensi: xlsx.',

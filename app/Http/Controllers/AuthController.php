@@ -586,38 +586,52 @@ class AuthController extends Controller
         if(request()->token){
             request()->validate(
                 [
-                    'email' => 'required|email|exists:users',
+                    'email' => 'required|email',
                     'password' => 'required|string|min:6|confirmed',
                     'password_confirmation' => 'required'
                 ],
                 [
                     'email.required' => 'Email tidak boleh kosong',
                     'email.email' => 'Email tidak valid',
-                    'email.exists' => 'Email tidak terdaftar',
                     'password.required' => 'Password tidak boleh kosong',
                     'password.min' => 'Password minimal 6 karakter',
                     'password.confirmed' => 'Kombinasi password dan konfirmasi tidak sesuai',
                     'password_confirmation.required' => 'Konfirmasi password tidak boleh kosong'
                 ]
             );
-            $updatePassword = DB::table('password_resets')->where([
-                'email' => request()->email,
-                'token' => request()->token,
-            ])->first();
+            $email = strtolower(trim((string) request()->email));
+            $tokenHash = hash('sha256', (string) request()->token);
+            $updatePassword = DB::table('password_resets')
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->where('created_at', '>=', Carbon::now()->subMinutes(60))
+                ->orderByDesc('created_at')
+                ->get()
+                ->first(fn ($row) => is_string($row->token) && hash_equals($row->token, $tokenHash));
             if(!$updatePassword){
                 $data = [
                     'color' => 'error',
                     'title' => 'Gagal!',
-                    'text' => 'Token invalid. Silahkan lakukan reset password lagi!',
+                    'text' => 'Token invalid atau sudah kedaluwarsa. Silahkan lakukan reset password lagi!',
                     'error' => TRUE,
                 ];
             } else {
                 User::ensureDefaultPasswordColumn();
-                $user = User::where('email', request()->email)->update([
-                    'password' => Hash::make(request()->password),
-                    'is_default_password' => false,
-                ]);
-                DB::table('password_resets')->where(['email'=> request()->email])->delete();
+                $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+                if(!$user){
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Token invalid atau sudah kedaluwarsa. Silahkan lakukan reset password lagi!',
+                        'error' => TRUE,
+                    ]);
+                }
+                $user->password = Hash::make(request()->password);
+                $user->is_default_password = false;
+                $user->save();
+                if(method_exists($user, 'tokens')){
+                    $user->tokens()->delete();
+                }
+                DB::table('password_resets')->whereRaw('LOWER(email) = ?', [$email])->delete();
                 $data = [
                     'color' => 'success',
                     'title' => 'Berhasil!',
@@ -629,34 +643,52 @@ class AuthController extends Controller
         } else {
             request()->validate(
                 [
-                    'email' => 'required|email|exists:users',
+                    'email' => 'required|email',
                 ],
                 [
                     'email.required' => 'Email tidak boleh kosong',
                     'email.email' => 'Email tidak valid',
-                    'email.exists' => 'Email tidak terdaftar',
                 ]
             );
-            $token = Str::random(64);
-            DB::table('password_resets')->insert([
-                'email' => request()->email, 
-                'token' => $token, 
-                'created_at' => Carbon::now()
+            $email = strtolower(trim((string) request()->email));
+            $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+            if($user){
+                $token = Str::random(64);
+                DB::table('password_resets')->whereRaw('LOWER(email) = ?', [$email])->delete();
+                DB::table('password_resets')->insert([
+                    'email' => $user->email,
+                    'token' => hash('sha256', $token),
+                    'created_at' => Carbon::now()
+                ]);
+                Mail::send('cetak.lupa-password', ['token' => $token], function($message) use ($user){
+                    $message->to($user->email);
+                    $message->subject('Reset Password');
+                });
+            }
+            return response()->json([
+                'color' => 'success',
+                'title' => 'Berhasil!',
+                'text' => 'Jika email terdaftar, kami telah mengirimkan tautan reset password melalui email Anda!',
+                'error' => FALSE,
             ]);
-            $mail = Mail::send('cetak.lupa-password', ['token' => $token], function($message){
-                $message->to(request()->email);
-                $message->subject('Reset Password');
-            });
-            $data = [
-                'email' => request()->email,
-                'token' => $token,
-                'mail' => $mail,
-            ];
-            return response()->json($data);
         }
     }
     public function get_email(){
-        $data = DB::table('password_resets')->where('token', request()->token)->first();
-        return response()->json($data);
+        $rawToken = request()->token;
+        if(!is_string($rawToken) || trim($rawToken) === ''){
+            return response()->json(null);
+        }
+        $tokenHash = hash('sha256', $rawToken);
+        $row = DB::table('password_resets')
+            ->where('token', $tokenHash)
+            ->where('created_at', '>=', Carbon::now()->subMinutes(60))
+            ->first();
+        if(!$row){
+            return response()->json(null);
+        }
+        return response()->json([
+            'email' => $row->email,
+            'token' => $rawToken,
+        ]);
     }
 }
