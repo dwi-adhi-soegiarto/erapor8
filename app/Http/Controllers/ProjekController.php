@@ -27,22 +27,67 @@ class ProjekController extends Controller
 
         return null;
     }
+    private function isPrivilegedProjekUser(): bool
+    {
+        $user = request()->user();
+        $semesterId = request()->input('semester_id');
+        $semester = $semesterId ? \App\Models\Semester::find($semesterId) : \App\Models\Semester::where('periode_aktif', 1)->first();
+        return $user && $semester && $user->hasRole(['admin', 'waka'], $semester->nama);
+    }
+
+    private function authorizeRencanaProjek($rencanaId)
+    {
+        $user = request()->user();
+        $sekolahId = (string) $user->sekolah_id;
+        $rencana = RencanaBudayaKerja::where('sekolah_id', $sekolahId)
+            ->with(['pembelajaran.induk'])
+            ->find($rencanaId);
+        if (!$rencana) {
+            return [null, response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Rencana projek tidak ditemukan pada sekolah ini.',
+            ], 404)];
+        }
+        if (!$this->isPrivilegedProjekUser()) {
+            $induk = $rencana->pembelajaran?->induk;
+            $pb = $rencana->pembelajaran;
+            $guruId = (string) $user->guru_id;
+            $owns = $guruId !== '' && (
+                (string) ($induk?->guru_id ?? '') === $guruId
+                || (string) ($induk?->guru_pengajar_id ?? '') === $guruId
+                || (string) ($pb?->guru_id ?? '') === $guruId
+                || (string) ($pb?->guru_pengajar_id ?? '') === $guruId
+            );
+            if (!$owns) {
+                return [null, response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Anda tidak memiliki hak akses pada rencana projek ini.',
+                ], 403)];
+            }
+        }
+        return [$rencana, null];
+    }
+
     public function index(){
         if ($denied = $this->authorizeProjek()) {
             return $denied;
         }
-        $sekolahId = (string) request()->user()->sekolah_id;
+        $user = request()->user();
+        $sekolahId = (string) $user->sekolah_id;
+        $guruId = $this->isPrivilegedProjekUser() ? (request()->guru_id ?: $user->guru_id) : $user->guru_id;
         $sortBy = in_array(request()->sortby, ['nama_penilaian', 'no_urut', 'created_at', 'updated_at'], true) ? request()->sortby : 'created_at';
         $sortDir = strtolower((string) request()->sortbydesc) === 'desc' ? 'desc' : 'asc';
-        $data = RencanaBudayaKerja::withWhereHas('pembelajaran', function($query) use ($sekolahId){
+        $data = RencanaBudayaKerja::withWhereHas('pembelajaran', function($query) use ($sekolahId, $guruId){
             $query->with(['rombongan_belajar' => function($query){
                 $query->select('rombongan_belajar_id', 'nama');
             }]);
             $query->where('sekolah_id', $sekolahId);
 			$query->where('semester_id', request()->semester_id);
-            $query->whereHas('induk', function($query){
-                $query->where('guru_id', request()->guru_id);
-                $query->orWhere('guru_pengajar_id', request()->guru_id);
+            $query->whereHas('induk', function($query) use ($guruId){
+                $query->where('guru_id', $guruId);
+                $query->orWhere('guru_pengajar_id', $guruId);
             });
         })
         ->withCount('aspek_budaya_kerja')
@@ -65,6 +110,8 @@ class ProjekController extends Controller
         if ($denied = $this->authorizeProjek()) {
             return $denied;
         }
+        $user = request()->user();
+        $sekolahId = (string) $user->sekolah_id;
         $insert = 0;
         $text = 'Unknow';
         if(request()->data == 'rencana'){
@@ -81,21 +128,48 @@ class ProjekController extends Controller
                     'no_urut.integer' => 'Nomor Urut Projek harus berupa angka!!',
                 ]
             );
+            $pb = \App\Models\Pembelajaran::where('sekolah_id', $sekolahId)
+                ->with('induk')
+                ->find(request()->pembelajaran_id);
+            if (!$pb) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Pembelajaran tidak ditemukan pada sekolah ini.',
+                ], 404);
+            }
+            if (!$this->isPrivilegedProjekUser()) {
+                $guruId = (string) $user->guru_id;
+                $induk = $pb->induk;
+                $owns = $guruId !== '' && (
+                    (string) ($induk?->guru_id ?? '') === $guruId
+                    || (string) ($induk?->guru_pengajar_id ?? '') === $guruId
+                    || (string) ($pb->guru_id ?? '') === $guruId
+                    || (string) ($pb->guru_pengajar_id ?? '') === $guruId
+                );
+                if (!$owns) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Anda tidak memiliki hak akses pada pembelajaran ini.',
+                    ], 403);
+                }
+            }
             $text = 'Rencana Penilaian P5';
             $rencana = RencanaBudayaKerja::create([
-                'sekolah_id' => request()->sekolah_id,
-                'rombongan_belajar_id' => request()->rombongan_belajar_id,
-                'pembelajaran_id' => request()->pembelajaran_id,
+                'sekolah_id' => $sekolahId,
+                'rombongan_belajar_id' => $pb->rombongan_belajar_id,
+                'pembelajaran_id' => $pb->pembelajaran_id,
                 'nama' => request()->nama_projek,
                 'deskripsi' => request()->deskripsi,
                 'no_urut' => request()->no_urut,
                 'last_sync' => now(),
             ]);
-            foreach(request()->sub_elemen as $sub_elemen){
+            foreach((array) request()->sub_elemen as $sub_elemen){
                 $insert++;
-                $segments = Str::of($sub_elemen)->split('/[\s#]+/');
+                $segments = Str::of((string) $sub_elemen)->split('/[\s#]+/');
                 AspekBudayaKerja::create([
-                    'sekolah_id' => request()->sekolah_id,
+                    'sekolah_id' => $sekolahId,
                     'rencana_budaya_kerja_id' => $rencana->rencana_budaya_kerja_id,
                     'budaya_kerja_id' => $segments->first(),
                     'elemen_id' => $segments->last(),
@@ -105,22 +179,44 @@ class ProjekController extends Controller
         }
         if(request()->data == 'update-rencana'){
             $text = 'Rencana Penilaian P5';
-            $insert = RencanaBudayaKerja::where('rencana_budaya_kerja_id', request()->rencana_budaya_kerja_id)->update([
-                'nama' => request()->nama_projek,
-                'deskripsi' => request()->deskripsi,
-                'no_urut' => request()->no_urut,
-            ]);
+            [$rencana, $err] = $this->authorizeRencanaProjek(request()->rencana_budaya_kerja_id);
+            if ($err) {
+                return $err;
+            }
+            $insert = RencanaBudayaKerja::where('sekolah_id', $sekolahId)
+                ->where('rencana_budaya_kerja_id', $rencana->rencana_budaya_kerja_id)
+                ->update([
+                    'nama' => request()->nama_projek,
+                    'deskripsi' => request()->deskripsi,
+                    'no_urut' => request()->no_urut,
+                ]);
         }
         if(request()->data == 'nilai'){
             $text = 'Nilai Projek';
-            foreach(request()->deskripsi as $uuid => $catatan_budaya_kerja){
-                $segments = Str::of($uuid)->split('/[\s#]+/');
+            foreach((array) request()->deskripsi as $uuid => $catatan_budaya_kerja){
+                $segments = Str::of((string) $uuid)->split('/[\s#]+/');
+                $rencanaId = $segments->first();
+                $anggotaRombelId = $segments->last();
+                [$rencana, $err] = $this->authorizeRencanaProjek($rencanaId);
+                if ($err) {
+                    return $err;
+                }
+                $validAnggota = \App\Models\AnggotaRombel::where('sekolah_id', $sekolahId)
+                    ->where('anggota_rombel_id', $anggotaRombelId)
+                    ->exists();
+                if (!$validAnggota) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Anggota rombel tidak ditemukan pada sekolah ini.',
+                    ], 404);
+                }
                 if($catatan_budaya_kerja){
                     CatatanBudayaKerja::updateOrCreate(
                         [
-                            'sekolah_id' => request()->sekolah_id,
-                            'rencana_budaya_kerja_id' => $segments->first(),
-                            'anggota_rombel_id' => $segments->last(),
+                            'sekolah_id' => $sekolahId,
+                            'rencana_budaya_kerja_id' => $rencana->rencana_budaya_kerja_id,
+                            'anggota_rombel_id' => $anggotaRombelId,
                         ],
                         [
                             'catatan' => $catatan_budaya_kerja,
@@ -128,18 +224,46 @@ class ProjekController extends Controller
                         ]
                     );
                 } else {
-                    CatatanBudayaKerja::where('rencana_budaya_kerja_id', $segments->first())->where('anggota_rombel_id', $segments->last())->delete();
+                    CatatanBudayaKerja::where('sekolah_id', $sekolahId)
+                        ->where('rencana_budaya_kerja_id', $rencana->rencana_budaya_kerja_id)
+                        ->where('anggota_rombel_id', $anggotaRombelId)
+                        ->delete();
                 }
             }
-            foreach(request()->nilai as $uuid => $nilai_p5){
+            foreach((array) request()->nilai as $uuid => $nilai_p5){
+                $segments = Str::of((string) $uuid)->split('/[\s#]+/');
+                $anggotaRombelId = $segments->first();
+                $aspekId = $segments->last();
+                $aspek = AspekBudayaKerja::where('sekolah_id', $sekolahId)
+                    ->find($aspekId);
+                if (!$aspek) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Aspek projek tidak ditemukan pada sekolah ini.',
+                    ], 404);
+                }
+                [, $err] = $this->authorizeRencanaProjek($aspek->rencana_budaya_kerja_id);
+                if ($err) {
+                    return $err;
+                }
+                $validAnggota = \App\Models\AnggotaRombel::where('sekolah_id', $sekolahId)
+                    ->where('anggota_rombel_id', $anggotaRombelId)
+                    ->exists();
+                if (!$validAnggota) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Anggota rombel tidak ditemukan pada sekolah ini.',
+                    ], 404);
+                }
                 $insert++;
-                $segments = Str::of($uuid)->split('/[\s#]+/');
-                $segment_nilai = Str::of($nilai_p5)->split('/[\s#]+/');
+                $segment_nilai = Str::of((string) $nilai_p5)->split('/[\s#]+/');
                 NilaiBudayaKerja::updateOrCreate(
                     [
-                        'sekolah_id' => request()->sekolah_id,
-                        'anggota_rombel_id' => $segments->first(),
-                        'aspek_budaya_kerja_id' => $segments->last(),
+                        'sekolah_id' => $sekolahId,
+                        'anggota_rombel_id' => $anggotaRombelId,
+                        'aspek_budaya_kerja_id' => $aspek->aspek_budaya_kerja_id,
                         'elemen_id' => $segment_nilai->last(),
                     ],
                     [
@@ -154,7 +278,6 @@ class ProjekController extends Controller
                 'color' => 'success',
                 'title' => 'Berhasil!',
                 'text' => $text.' berhasil disimpan',
-                'request' => request()->all(),
             ];
         } else {
             $data = [
@@ -169,12 +292,13 @@ class ProjekController extends Controller
         if ($denied = $this->authorizeProjek()) {
             return $denied;
         }
+        [$rencana, $err] = $this->authorizeRencanaProjek(request()->rencana_budaya_kerja_id);
+        if ($err) {
+            return $err;
+        }
         $data = RencanaBudayaKerja::where('sekolah_id', request()->user()->sekolah_id)
             ->with(['pembelajaran.rombongan_belajar', 'aspek_budaya_kerja'])
-            ->find(request()->rencana_budaya_kerja_id);
-        if (!$data) {
-            return response()->json(['message' => 'Rencana projek tidak ditemukan pada sekolah ini.'], 404);
-        }
+            ->find($rencana->rencana_budaya_kerja_id);
         return response()->json($data);
     }
     public function hapus(){
@@ -185,13 +309,9 @@ class ProjekController extends Controller
         $text = 'Unknow';
         if(request()->data == 'rencana'){
             $text = 'Rencana Penilaian P5';
-            $find = RencanaBudayaKerja::where('sekolah_id', request()->user()->sekolah_id)->find(request()->rencana_budaya_kerja_id);
-            if (!$find) {
-                return response()->json([
-                    'color' => 'error',
-                    'title' => 'Gagal!',
-                    'text' => $text.' tidak ditemukan pada sekolah ini.',
-                ], 404);
+            [$find, $err] = $this->authorizeRencanaProjek(request()->rencana_budaya_kerja_id);
+            if ($err) {
+                return $err;
             }
             $deleted = $find->delete();
         }

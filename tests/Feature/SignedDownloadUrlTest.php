@@ -184,12 +184,23 @@ class SignedDownloadUrlTest extends TestCase
             $this->markTestSkipped('No wali-only user available in database.');
         }
 
-        $pd = \App\Models\PesertaDidik::where('sekolah_id', $wali->sekolah_id)->first();
-        if (!$pd) {
-            $this->markTestSkipped('No peserta didik available in database for wali school.');
+        $activeSemesterId = \App\Models\Semester::where('periode_aktif', 1)->value('semester_id') ?? '20261';
+        $rombel = \App\Models\RombonganBelajar::where('sekolah_id', $wali->sekolah_id)
+            ->where('guru_id', $wali->guru_id)
+            ->where('semester_id', $activeSemesterId)
+            ->first();
+        if (!$rombel) {
+            $this->markTestSkipped('No rombel available for wali in active semester.');
         }
 
-        $activeSemesterId = \App\Models\Semester::where('periode_aktif', 1)->value('semester_id') ?? '20261';
+        $pd = \App\Models\PesertaDidik::where('sekolah_id', $wali->sekolah_id)
+            ->whereHas('anggota_rombel', function ($q) use ($rombel) {
+                $q->where('rombongan_belajar_id', $rombel->rombongan_belajar_id);
+            })->first();
+        if (!$pd) {
+            $this->markTestSkipped('No peserta didik available in wali rombel.');
+        }
+
         $response = $this->actingAs($wali, 'sanctum')
             ->postJson('/api/signed-url', [
                 'name' => 'rapor-akademik',

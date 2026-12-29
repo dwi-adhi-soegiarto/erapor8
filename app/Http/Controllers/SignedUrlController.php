@@ -35,7 +35,7 @@ class SignedUrlController extends Controller
         'system-log-download' => ['admin'],
         'sepuluh-besar-excel' => ['admin', 'waka'],
         'sepuluh-besar-pdf' => ['admin', 'waka'],
-        'sertifikat' => ['admin', 'waka', 'wali', 'guru'],
+        'sertifikat' => ['admin', 'waka', 'wali', 'guru', 'kaprog', 'internal'],
         'rapor-cover' => ['admin', 'waka', 'wali'],
         'rapor-cover-new' => ['admin', 'waka', 'wali'],
         'rapor-semester' => ['admin', 'waka', 'wali'],
@@ -84,17 +84,63 @@ class SignedUrlController extends Controller
             ], 403);
         }
 
-        // Prevent a Wali Kelas from generating a ketidakhadiran template URL for another teacher's rombel.
-        if ($routeName === 'ketidakhadiran-template' && !$this->userHasAllowedRole($user, ['admin', 'waka'])) {
-            $rombelId = $params['rombongan_belajar_id'] ?? null;
-            $ownsRombel = $rombelId && $user->guru_id && \App\Models\RombonganBelajar::where('rombongan_belajar_id', $rombelId)
-                ->where('sekolah_id', $user->sekolah_id)
-                ->where('guru_id', $user->guru_id)
-                ->exists();
-            if (!$ownsRombel) {
-                return response()->json([
-                    'message' => 'Akses ditolak. Anda bukan wali kelas rombel tersebut.',
-                ], 403);
+        // Prevent non-privileged roles from generating signed URLs for other teachers' records.
+        if (!$this->userHasAllowedRole($user, ['admin', 'waka'])) {
+            $semesterId = $params['semester_id'] ?? null;
+
+            if (in_array($routeName, ['ketidakhadiran-template', 'unduh-leger-nilai-kurmer', 'unduh-leger-nilai-akhir'], true)) {
+                $rombelId = $params['rombongan_belajar_id'] ?? null;
+                $ownsRombel = $rombelId && $user->guru_id && \App\Models\RombonganBelajar::where('rombongan_belajar_id', $rombelId)
+                    ->where('sekolah_id', $user->sekolah_id)
+                    ->where('guru_id', $user->guru_id)
+                    ->exists();
+                if (!$ownsRombel) {
+                    return response()->json([
+                        'message' => 'Akses ditolak. Anda bukan wali kelas rombel tersebut.',
+                    ], 403);
+                }
+            }
+
+            if (str_starts_with($routeName, 'template-') && !empty($params['pembelajaran_id'])) {
+                $ownsPb = $user->guru_id && \App\Models\Pembelajaran::where('pembelajaran_id', $params['pembelajaran_id'])
+                    ->where('sekolah_id', $user->sekolah_id)
+                    ->where(function ($q) use ($user) {
+                        $q->where('guru_id', $user->guru_id)
+                            ->orWhere('guru_pengajar_id', $user->guru_id);
+                    })
+                    ->exists();
+                if (!$ownsPb) {
+                    return response()->json([
+                        'message' => 'Akses ditolak. Anda tidak mengampu pembelajaran tersebut.',
+                    ], 403);
+                }
+            }
+
+            if (in_array($routeName, ['rapor-cover', 'rapor-cover-new', 'rapor-semester', 'rapor-nilai-akhir', 'rapor-p5', 'rapor-akademik', 'rapor-pelengkap'], true)) {
+                $ownsTarget = false;
+                if ($user->guru_id && !empty($params['anggota_rombel_id'])) {
+                    $ownsTarget = \App\Models\AnggotaRombel::where('anggota_rombel_id', $params['anggota_rombel_id'])
+                        ->where('sekolah_id', $user->sekolah_id)
+                        ->whereHas('rombongan_belajar', function ($q) use ($user) {
+                            $q->where('sekolah_id', $user->sekolah_id)
+                                ->where('guru_id', $user->guru_id);
+                        })
+                        ->exists();
+                } elseif ($user->guru_id && !empty($params['peserta_didik_id'])) {
+                    $ownsTarget = \App\Models\AnggotaRombel::where('peserta_didik_id', $params['peserta_didik_id'])
+                        ->where('sekolah_id', $user->sekolah_id)
+                        ->when($semesterId, fn ($q) => $q->where('semester_id', $semesterId))
+                        ->whereHas('rombongan_belajar', function ($q) use ($user) {
+                            $q->where('sekolah_id', $user->sekolah_id)
+                                ->where('guru_id', $user->guru_id);
+                        })
+                        ->exists();
+                }
+                if (!$ownsTarget) {
+                    return response()->json([
+                        'message' => 'Akses ditolak. Anda bukan wali kelas peserta didik tersebut.',
+                    ], 403);
+                }
             }
         }
 
@@ -150,6 +196,18 @@ class SignedUrlController extends Controller
 
         if (!empty($params['pembelajaran_id'])) {
             $ok = \App\Models\Pembelajaran::where('pembelajaran_id', $params['pembelajaran_id'])
+                ->where('sekolah_id', $sekolahId)
+                ->exists();
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        if ($routeName === 'sertifikat') {
+            if (empty($params['rencana_ukk_id'])) {
+                return false;
+            }
+            $ok = \App\Models\RencanaUkk::where('rencana_ukk_id', $params['rencana_ukk_id'])
                 ->where('sekolah_id', $sekolahId)
                 ->exists();
             if (!$ok) {

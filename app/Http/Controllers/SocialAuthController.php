@@ -38,7 +38,7 @@ class SocialAuthController extends Controller
         $enabledSetting = get_setting('google_oauth_enabled');
         $isEnabled = $enabledSetting !== null
             ? filter_var($enabledSetting, FILTER_VALIDATE_BOOLEAN)
-            : (bool) env('GOOGLE_OAUTH_ENABLED', false);
+            : (bool) config('services.google.enabled', false);
 
         return $isEnabled
             && !empty(self::getClientId())
@@ -71,14 +71,17 @@ class SocialAuthController extends Controller
         $this->configureGoogleDriver();
         $driver = Socialite::driver('google');
 
-        $caInfo = ini_get('curl.cainfo') ?: ini_get('openssl.cafile');
-        $hasValidCa = !empty($caInfo) && file_exists($caInfo);
-
-        if (!$hasValidCa && method_exists($driver, 'setHttpClient')) {
+        $verifySsl = (bool) config('erapor.verify_ssl', true);
+        if (!$verifySsl && method_exists($driver, 'setHttpClient')) {
             $driver->setHttpClient(new \GuzzleHttp\Client([
                 'verify' => false,
                 'timeout' => 15,
             ]));
+        } elseif ($verifySsl) {
+            $caInfo = ini_get('curl.cainfo') ?: ini_get('openssl.cafile');
+            if (empty($caInfo) || !file_exists($caInfo)) {
+                Log::warning('Google OAuth: curl.cainfo/openssl.cafile tidak ditemukan; verifikasi TLS tetap aktif sesuai config erapor.verify_ssl.');
+            }
         }
 
         return $driver;
@@ -162,6 +165,13 @@ class SocialAuthController extends Controller
                 return redirect('/profile?oauth_error=' . urlencode('Akun pengguna tidak ditemukan.'));
             }
 
+            $alreadyLinked = User::where('google_id', $googleId)
+                ->where('user_id', '!=', $user->user_id)
+                ->exists();
+            if ($alreadyLinked) {
+                return redirect('/profile?oauth_error=' . urlencode('Akun Google tersebut sudah tertaut dengan pengguna lain.'));
+            }
+
             $user->update([
                 'google_id' => $googleId,
                 'email_belajar' => $googleEmail,
@@ -170,18 +180,25 @@ class SocialAuthController extends Controller
             return redirect('/profile?oauth_linked=1');
         }
 
+        $rawGoogle = is_array($googleUser->user ?? null) ? $googleUser->user : [];
+        $emailVerified = filter_var($rawGoogle['email_verified'] ?? $rawGoogle['verified_email'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
         $users = User::where('google_id', $googleId)
-            ->orWhereRaw('LOWER(email_belajar) = ?', [$googleEmail])
-            ->orWhereRaw('LOWER(email) = ?', [$googleEmail])
+            ->when($emailVerified, function ($query) use ($googleEmail) {
+                $query->orWhereRaw('LOWER(email_belajar) = ?', [$googleEmail])
+                    ->orWhereRaw('LOWER(email) = ?', [$googleEmail]);
+            })
             ->get();
 
         if ($users->isEmpty()) {
             return redirect('/login?oauth_error=' . urlencode('Akun Google (' . $googleEmail . ') belum terdaftar atau tertaut di e-Rapor.'));
         }
 
-        foreach ($users as $matchedUser) {
-            if (empty($matchedUser->google_id)) {
-                $matchedUser->update(['google_id' => $googleId]);
+        if ($emailVerified) {
+            foreach ($users as $matchedUser) {
+                if (empty($matchedUser->google_id)) {
+                    $matchedUser->update(['google_id' => $googleId]);
+                }
             }
         }
 
