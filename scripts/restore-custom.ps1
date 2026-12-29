@@ -13,7 +13,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path $PSScriptRoot 'lib\Common.ps1')
+$commonScript = Join-Path $PSScriptRoot 'lib\Common.ps1'
+if (-not (Test-Path -LiteralPath $commonScript)) {
+    Write-Host "[ERROR] Missing required helper file: $commonScript"
+    Write-Host "[ERROR] Copy the 'lib\Common.ps1' folder alongside restore-custom.ps1, or extract the full erapor-custom-carryover.zip archive."
+    exit 1
+}
+
+. $commonScript
 
 function Invoke-GitCapture {
     param(

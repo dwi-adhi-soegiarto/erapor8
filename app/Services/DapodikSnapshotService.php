@@ -89,22 +89,36 @@ class DapodikSnapshotService
             ];
         }
 
-        $snapshots = DB::table('dapodik_kirim_snapshot as s')
-            ->join('rombongan_belajar as r', 'r.rombongan_belajar_id', '=', 's.rombongan_belajar_id')
-            ->where('s.sekolah_id', $sekolahId)
-            ->where('s.semester_id', $semesterId)
-            ->whereNull('r.deleted_at')
+        $snapshots = DB::table('dapodik_kirim_snapshot')
+            ->where('sekolah_id', $sekolahId)
+            ->where('semester_id', $semesterId)
             ->get([
-                's.rombongan_belajar_id',
-                'r.nama as nama_rombel',
-                's.pembelajaran_id',
-                's.anggota_rombel_id',
-                's.nilai_akhir_id',
-                's.nilai_terkirim',
-                's.sent_at',
-                's.sent_by',
+                'rombongan_belajar_id',
+                'pembelajaran_id',
+                'anggota_rombel_id',
+                'nilai_akhir_id',
+                'nilai_terkirim',
+                'sent_at',
+                'sent_by',
             ]);
 
+        if ($snapshots->isEmpty()) {
+            return [
+                'data' => [],
+                'table_ready' => true,
+            ];
+        }
+
+        $rombelIds = $snapshots->pluck('rombongan_belajar_id')->filter()->unique()->values()->all();
+        $rombelMap = !empty($rombelIds)
+            ? DB::table('rombongan_belajar')
+                ->whereIn('rombongan_belajar_id', $rombelIds)
+                ->whereNull('deleted_at')
+                ->pluck('nama', 'rombongan_belajar_id')
+                ->all()
+            : [];
+
+        $snapshots = $snapshots->filter(fn ($snap) => array_key_exists($snap->rombongan_belajar_id, $rombelMap));
         if ($snapshots->isEmpty()) {
             return [
                 'data' => [],
@@ -137,7 +151,7 @@ class DapodikSnapshotService
             if (!isset($grouped[$rid])) {
                 $grouped[$rid] = [
                     'rombongan_belajar_id' => $rid,
-                    'nama_rombel' => $snap->nama_rombel,
+                    'nama_rombel' => $rombelMap[$rid],
                     'total_snapshot' => 0,
                     'jumlah_berubah' => 0,
                     'last_sent_at' => null,
@@ -185,29 +199,45 @@ class DapodikSnapshotService
             return [];
         }
 
-        $snapshots = DB::table('dapodik_kirim_snapshot as s')
-            ->leftJoin('pembelajaran as p', 'p.pembelajaran_id', '=', 's.pembelajaran_id')
-            ->join('anggota_rombel as a', 'a.anggota_rombel_id', '=', 's.anggota_rombel_id')
-            ->join('peserta_didik as pd', 'pd.peserta_didik_id', '=', 'a.peserta_didik_id')
-            ->where('s.sekolah_id', $sekolahId)
-            ->where('s.semester_id', $semesterId)
-            ->where('s.rombongan_belajar_id', $rombonganBelajarId)
+        $snapshots = DB::table('dapodik_kirim_snapshot')
+            ->where('sekolah_id', $sekolahId)
+            ->where('semester_id', $semesterId)
+            ->where('rombongan_belajar_id', $rombonganBelajarId)
             ->get([
-                's.pembelajaran_id',
-                'p.nama_mata_pelajaran',
-                's.anggota_rombel_id',
-                'pd.nama as nama_siswa',
-                'pd.nisn',
-                's.nilai_terkirim',
-                's.sent_at',
+                'pembelajaran_id',
+                'anggota_rombel_id',
+                'nilai_terkirim',
+                'sent_at',
             ]);
 
         if ($snapshots->isEmpty()) {
             return [];
         }
 
-        $arIds = $snapshots->pluck('anggota_rombel_id')->unique()->values()->all();
+        $arIds = $snapshots->pluck('anggota_rombel_id')->filter()->unique()->values()->all();
         $pembIds = $snapshots->pluck('pembelajaran_id')->filter()->unique()->values()->all();
+
+        $mapelMap = !empty($pembIds)
+            ? DB::table('pembelajaran')
+                ->whereIn('pembelajaran_id', $pembIds)
+                ->pluck('nama_mata_pelajaran', 'pembelajaran_id')
+                ->all()
+            : [];
+
+        $siswaMap = [];
+        if (!empty($arIds)) {
+            $siswaRows = DB::table('anggota_rombel as a')
+                ->join('peserta_didik as pd', 'pd.peserta_didik_id', '=', 'a.peserta_didik_id')
+                ->whereIn('a.anggota_rombel_id', $arIds)
+                ->get(['a.anggota_rombel_id', 'pd.nama as nama_siswa', 'pd.nisn']);
+
+            foreach ($siswaRows as $row) {
+                $siswaMap[$row->anggota_rombel_id] = [
+                    'nama_siswa' => $row->nama_siswa,
+                    'nisn' => $row->nisn,
+                ];
+            }
+        }
 
         $currentMap = [];
         if (!empty($arIds) && !empty($pembIds)) {
@@ -227,6 +257,10 @@ class DapodikSnapshotService
 
         $diffs = [];
         foreach ($snapshots as $snap) {
+            if (!array_key_exists($snap->anggota_rombel_id, $siswaMap)) {
+                continue;
+            }
+
             $key = $snap->pembelajaran_id.'|'.$snap->anggota_rombel_id;
             if (!array_key_exists($key, $currentMap)) {
                 continue;
@@ -235,10 +269,11 @@ class DapodikSnapshotService
             $sekarang = $currentMap[$key];
             $terkirim = $snap->nilai_terkirim !== null ? (float) $snap->nilai_terkirim : null;
             if ($sekarang !== $terkirim) {
+                $siswa = $siswaMap[$snap->anggota_rombel_id];
                 $diffs[] = [
-                    'nama_siswa' => $snap->nama_siswa,
-                    'nisn' => $snap->nisn,
-                    'nama_mapel' => $snap->nama_mata_pelajaran ?? '-',
+                    'nama_siswa' => $siswa['nama_siswa'],
+                    'nisn' => $siswa['nisn'],
+                    'nama_mapel' => $mapelMap[$snap->pembelajaran_id] ?? '-',
                     'nilai_lama' => $terkirim,
                     'nilai_baru' => $sekarang,
                     'sent_at' => $snap->sent_at ? (string) $snap->sent_at : null,
