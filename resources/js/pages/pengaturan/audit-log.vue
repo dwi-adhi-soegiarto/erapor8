@@ -16,6 +16,7 @@ const tab = ref('snapshot')
 const snapshots = ref([])
 const loadingSnapshots = ref(false)
 const snapshotTableReady = ref(true)
+const snapshotError = ref('')
 const semesterId = ref('')
 const diffDialog = ref(false)
 const diffLoading = ref(false)
@@ -57,6 +58,7 @@ const categoryColor = cat => {
 
 const fetchSnapshots = async () => {
   loadingSnapshots.value = true
+  snapshotError.value = ''
   try {
     const res = await $api('/audit-log/snapshots')
     snapshots.value = res.data || []
@@ -65,6 +67,7 @@ const fetchSnapshots = async () => {
   } catch (err) {
     console.error(err)
     snapshots.value = []
+    snapshotError.value = err?.data?.message || err?.message || 'Gagal memuat data snapshot pengiriman nilai.'
   } finally {
     loadingSnapshots.value = false
   }
@@ -151,6 +154,15 @@ onMounted(() => {
 
     <VCardText v-if="tab === 'snapshot'">
       <VAlert
+        v-if="snapshotError"
+        type="error"
+        variant="tonal"
+        class="mb-4"
+      >
+        {{ snapshotError }}
+      </VAlert>
+
+      <VAlert
         v-if="!snapshotTableReady"
         type="warning"
         variant="tonal"
@@ -189,6 +201,11 @@ onMounted(() => {
           <tr v-if="loadingSnapshots">
             <td colspan="6" class="text-center py-6 text-medium-emphasis">
               Memuat data snapshot...
+            </td>
+          </tr>
+          <tr v-else-if="snapshotError">
+            <td colspan="6" class="text-center py-6 text-error">
+              Data snapshot tidak dapat ditampilkan. Silakan muat ulang atau periksa log server.
             </td>
           </tr>
           <tr v-else-if="snapshots.length === 0">
