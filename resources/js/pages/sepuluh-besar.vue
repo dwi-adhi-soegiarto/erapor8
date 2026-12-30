@@ -236,56 +236,59 @@ const bukaDetail = siswa => {
     <template v-else-if="hasil">
       <!-- Ringkasan Statistik -->
       <VRow class="mb-6">
-        <VCol cols="6" sm="3">
-          <VCard>
-            <VCardText class="d-flex align-center justify-space-between">
-              <div>
+        <VCol cols="12" sm="6" md="3">
+          <VCard class="h-100">
+            <VCardText class="d-flex align-center justify-space-between gap-3 h-100">
+              <div class="d-flex flex-column">
                 <div class="text-caption text-medium-emphasis">Total Rombel</div>
                 <div class="text-h4 font-weight-bold mt-1">{{ hasil.ringkasan.total_rombel }}</div>
+                <div class="text-caption mt-1" aria-hidden="true">&nbsp;</div>
               </div>
-              <VAvatar color="primary" variant="tonal" rounded size="42">
+              <VAvatar color="primary" variant="tonal" rounded size="42" class="flex-shrink-0">
                 <VIcon icon="tabler-school" size="24" />
               </VAvatar>
             </VCardText>
           </VCard>
         </VCol>
-        <VCol cols="6" sm="3">
-          <VCard>
-            <VCardText class="d-flex align-center justify-space-between">
-              <div>
+        <VCol cols="12" sm="6" md="3">
+          <VCard class="h-100">
+            <VCardText class="d-flex align-center justify-space-between gap-3 h-100">
+              <div class="d-flex flex-column">
                 <div class="text-caption text-medium-emphasis">Total Siswa</div>
                 <div class="text-h4 font-weight-bold mt-1">{{ hasil.ringkasan.total_siswa }}</div>
+                <div class="text-caption mt-1" aria-hidden="true">&nbsp;</div>
               </div>
-              <VAvatar color="info" variant="tonal" rounded size="42">
+              <VAvatar color="info" variant="tonal" rounded size="42" class="flex-shrink-0">
                 <VIcon icon="tabler-users" size="24" />
               </VAvatar>
             </VCardText>
           </VCard>
         </VCol>
-        <VCol cols="6" sm="3">
-          <VCard>
-            <VCardText class="d-flex align-center justify-space-between">
-              <div>
+        <VCol cols="12" sm="6" md="3">
+          <VCard class="h-100">
+            <VCardText class="d-flex align-center justify-space-between gap-3 h-100">
+              <div class="d-flex flex-column">
                 <div class="text-caption text-medium-emphasis">Kandidat Sah</div>
                 <div class="text-h4 font-weight-bold text-success mt-1">{{ hasil.ringkasan.total_kandidat }}</div>
+                <div class="text-caption mt-1" aria-hidden="true">&nbsp;</div>
               </div>
-              <VAvatar color="success" variant="tonal" rounded size="42">
+              <VAvatar color="success" variant="tonal" rounded size="42" class="flex-shrink-0">
                 <VIcon icon="tabler-trophy" size="24" />
               </VAvatar>
             </VCardText>
           </VCard>
         </VCol>
-        <VCol cols="6" sm="3">
-          <VCard class="cursor-pointer" @click="tabAktif = 'belum-lengkap'">
-            <VCardText class="d-flex align-center justify-space-between">
-              <div>
+        <VCol cols="12" sm="6" md="3">
+          <VCard class="h-100 cursor-pointer" @click="tabAktif = 'belum-lengkap'">
+            <VCardText class="d-flex align-center justify-space-between gap-3 h-100">
+              <div class="d-flex flex-column">
                 <div class="text-caption text-medium-emphasis">Nilai Belum Lengkap</div>
                 <div class="text-h4 font-weight-bold mt-1" :class="hasil.ringkasan.total_belum_lengkap ? 'text-warning' : ''">
                   {{ hasil.ringkasan.total_belum_lengkap }}
                 </div>
-                <div class="text-caption text-primary">Klik untuk cek mapel kosong</div>
+                <div class="text-caption text-primary mt-1">Klik untuk cek mapel kosong</div>
               </div>
-              <VAvatar color="warning" variant="tonal" rounded size="42">
+              <VAvatar color="warning" variant="tonal" rounded size="42" class="flex-shrink-0">
                 <VIcon icon="tabler-alert-triangle" size="24" />
               </VAvatar>
             </VCardText>

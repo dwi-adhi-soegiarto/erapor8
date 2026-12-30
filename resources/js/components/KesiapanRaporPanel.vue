@@ -26,7 +26,68 @@ const modalDetail = ref({
   rombel: null,
   jumlah_siswa: 0,
   mapel: [],
+  tampilkanSemua: false,
 })
+
+const komponenWaliModal = computed(() => {
+  const r = modalDetail.value.rombel
+  if (!r) return []
+
+  const items = []
+  if (r.pkl_total > 0) {
+    items.push({
+      key: 'pkl',
+      label: 'Generate Nilai PKL',
+      keterangan: r.pkl_belum_generate > 0
+        ? `${r.pkl_belum_generate} dari ${r.pkl_total} siswa belum di-generate`
+        : `${r.pkl_total}/${r.pkl_total} siswa sudah di-generate`,
+      selesai: r.pkl_belum_generate <= 0,
+      statusText: r.pkl_belum_generate > 0 ? `-${r.pkl_belum_generate} blm gen` : 'Lengkap',
+      color: r.pkl_belum_generate > 0 ? 'error' : 'success',
+    })
+  }
+  if (r.catatan_wali) {
+    const selesai = r.catatan_wali.target <= 0 || r.catatan_wali.terisi >= r.catatan_wali.target
+    items.push({
+      key: 'catatan_wali',
+      label: 'Catatan Wali Kelas',
+      keterangan: `${r.catatan_wali.terisi}/${r.catatan_wali.target} siswa`,
+      selesai,
+      statusText: selesai ? 'Selesai' : 'Belum Lengkap',
+      color: selesai ? 'success' : 'warning',
+    })
+  }
+  if (r.absensi) {
+    const selesai = r.absensi.target <= 0 || r.absensi.terisi >= r.absensi.target
+    items.push({
+      key: 'absensi',
+      label: 'Absensi / Ketidakhadiran',
+      keterangan: `${r.absensi.terisi}/${r.absensi.target} siswa`,
+      selesai,
+      statusText: selesai ? 'Selesai' : 'Belum Lengkap',
+      color: selesai ? 'success' : 'warning',
+    })
+  }
+
+  return items
+})
+
+const komponenWaliTampil = computed(() =>
+  modalDetail.value.tampilkanSemua
+    ? komponenWaliModal.value
+    : komponenWaliModal.value.filter(i => !i.selesai),
+)
+
+const mapelTampil = computed(() =>
+  modalDetail.value.tampilkanSemua
+    ? modalDetail.value.mapel
+    : modalDetail.value.mapel.filter(m => !m.selesai),
+)
+
+const adaItemSelesaiTersembunyi = computed(() =>
+  !modalDetail.value.tampilkanSemua
+  && (komponenWaliModal.value.some(i => i.selesai) || modalDetail.value.mapel.some(m => m.selesai)),
+)
 
 const opsiTingkat = [
   { title: 'Semua Tingkat', value: null },
@@ -78,10 +139,10 @@ const muatData = async () => {
 }
 
 const bukaDetail = async rombel => {
-  modalDetail.value = { show: true, loading: true, rombel, jumlah_siswa: 0, mapel: [] }
+  modalDetail.value = { show: true, loading: true, rombel, jumlah_siswa: 0, mapel: [], tampilkanSemua: false }
   try {
     const res = await $api(`/kesiapan-rapor/detail?rombongan_belajar_id=${rombel.rombongan_belajar_id}`)
-    modalDetail.value.rombel = res.rombel
+    modalDetail.value.rombel = { ...rombel, ...res.rombel }
     modalDetail.value.jumlah_siswa = res.jumlah_siswa
     modalDetail.value.mapel = res.mapel || []
   } catch (e) {
@@ -294,30 +355,93 @@ onMounted(muatData)
         <VCardText v-if="modalDetail.loading" class="text-center py-8">
           <VProgressCircular indeterminate color="primary" />
         </VCardText>
-        <VTable v-else class="text-body-2">
-          <thead>
-            <tr>
-              <th>Mata Pelajaran</th>
-              <th>Guru Pengampu</th>
-              <th class="text-center">Nilai Akhir</th>
-              <th class="text-center">Deskripsi</th>
-              <th class="text-center">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="m in modalDetail.mapel" :key="m.pembelajaran_id">
-              <td class="font-weight-medium">{{ m.nama_mata_pelajaran }}</td>
-              <td>{{ m.guru }}</td>
-              <td class="text-center">{{ m.nilai_terisi }}/{{ m.target_siswa }}</td>
-              <td class="text-center">{{ m.deskripsi_terisi }}/{{ m.target_siswa }}</td>
-              <td class="text-center">
-                <VChip :color="m.selesai ? 'success' : 'warning'" size="x-small" variant="tonal">
-                  {{ m.selesai ? 'Selesai' : 'Belum Lengkap' }}
-                </VChip>
-              </td>
-            </tr>
-          </tbody>
-        </VTable>
+        <template v-else>
+          <VCardText class="d-flex flex-wrap align-center justify-space-between gap-2 py-3">
+            <div class="text-body-2 text-medium-emphasis">
+              {{ modalDetail.tampilkanSemua ? 'Menampilkan semua komponen' : 'Menampilkan komponen yang belum selesai' }}
+            </div>
+            <VSwitch
+              v-model="modalDetail.tampilkanSemua"
+              label="Tampilkan semua"
+              density="compact"
+              hide-details
+              color="primary"
+            />
+          </VCardText>
+          <VDivider />
+
+          <template v-if="komponenWaliTampil.length">
+            <div class="px-5 pt-4 pb-2 text-overline text-medium-emphasis">
+              Kelengkapan Wali Kelas &amp; PKL
+            </div>
+            <VTable class="text-body-2">
+              <thead>
+                <tr>
+                  <th>Komponen</th>
+                  <th class="text-center">Capaian</th>
+                  <th class="text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in komponenWaliTampil" :key="item.key">
+                  <td class="font-weight-medium">{{ item.label }}</td>
+                  <td class="text-center">{{ item.keterangan }}</td>
+                  <td class="text-center">
+                    <VChip :color="item.color" size="x-small" variant="tonal">
+                      {{ item.statusText }}
+                    </VChip>
+                  </td>
+                </tr>
+              </tbody>
+            </VTable>
+            <VDivider v-if="mapelTampil.length" />
+          </template>
+
+          <template v-if="mapelTampil.length">
+            <div class="px-5 pt-4 pb-2 text-overline text-medium-emphasis">
+              Mata Pelajaran
+            </div>
+            <VTable class="text-body-2">
+              <thead>
+                <tr>
+                  <th>Mata Pelajaran</th>
+                  <th>Guru Pengampu</th>
+                  <th class="text-center">Nilai Akhir</th>
+                  <th class="text-center">Deskripsi</th>
+                  <th class="text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in mapelTampil" :key="m.pembelajaran_id">
+                  <td class="font-weight-medium">{{ m.nama_mata_pelajaran }}</td>
+                  <td>{{ m.guru }}</td>
+                  <td class="text-center">{{ m.nilai_terisi }}/{{ m.target_siswa }}</td>
+                  <td class="text-center">{{ m.deskripsi_terisi }}/{{ m.target_siswa }}</td>
+                  <td class="text-center">
+                    <VChip :color="m.selesai ? 'success' : 'warning'" size="x-small" variant="tonal">
+                      {{ m.selesai ? 'Selesai' : 'Belum Lengkap' }}
+                    </VChip>
+                  </td>
+                </tr>
+              </tbody>
+            </VTable>
+          </template>
+
+          <VCardText v-if="!komponenWaliTampil.length && !mapelTampil.length" class="text-center py-8 text-medium-emphasis">
+            <VIcon icon="tabler-circle-check" size="32" color="success" class="mb-2" />
+            <div>Semua komponen rapor sudah selesai.</div>
+            <VBtn
+              v-if="adaItemSelesaiTersembunyi"
+              size="small"
+              variant="text"
+              color="primary"
+              class="mt-2"
+              @click="modalDetail.tampilkanSemua = true"
+            >
+              Tampilkan semua
+            </VBtn>
+          </VCardText>
+        </template>
       </VCard>
     </VDialog>
 
