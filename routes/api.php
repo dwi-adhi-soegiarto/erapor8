@@ -216,6 +216,8 @@ Route::group(['middleware' => 'auth:sanctum'], function () {
     Route::group(['prefix' => 'monitoring'], function () {
         Route::get('/', [MonitoringController::class, 'index']);
         Route::post('/get-data', [MonitoringController::class, 'get_data']);
+        Route::get('/usia-siswa', [\App\Http\Controllers\UsiaSiswaController::class, 'index']);
+        Route::get('/usia-siswa/count', [\App\Http\Controllers\UsiaSiswaController::class, 'count']);
     });
     Route::group(['prefix' => 'admin/lihat-leger'], function () {
         Route::post('/rombel', [\App\Http\Controllers\LegerViewController::class, 'rombel']);

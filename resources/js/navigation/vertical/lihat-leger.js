@@ -40,6 +40,13 @@ export default [
         action: 'read',
         subject: 'Administrator',
       },
+      {
+        title: 'Usia Peserta Didik',
+        icon: { icon: 'tabler-user-exclamation' },
+        to: 'monitoring-usia-siswa',
+        action: 'read',
+        subject: 'Administrator',
+      },
     ],
   },
   {
