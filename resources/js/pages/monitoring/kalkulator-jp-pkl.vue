@@ -8,7 +8,7 @@ definePage({
 })
 
 const jumlahRombel = ref(1)
-const jpPerRombel = ref(46)
+const JP_PER_ROMBEL = 46
 const jumlahSiswa = ref(10)
 
 const siswaBimbingan = ref(5)
@@ -16,7 +16,7 @@ const targetJpHilang = ref(8)
 const jumlahGuruKelas = ref(12)
 const jumlahPembimbingPerSiswa = ref(2)
 
-const totalJp = computed(() => Math.max(0, Number(jumlahRombel.value || 0) * Number(jpPerRombel.value || 0)))
+const totalJp = computed(() => Math.max(0, Number(jumlahRombel.value || 0) * JP_PER_ROMBEL))
 const koefisien = computed(() => {
   const s = Number(jumlahSiswa.value || 0)
   if (s <= 0) return 0
@@ -94,7 +94,7 @@ const exportCsv = () => {
     [],
     ['Parameter', 'Nilai'],
     ['Jumlah Rombel PKL', jumlahRombel.value],
-    ['JP PKL per Rombel', jpPerRombel.value],
+    ['JP PKL per Rombel', JP_PER_ROMBEL],
     ['Total Beban JP', totalJp.value],
     ['Jumlah Siswa PKL', jumlahSiswa.value],
     ['Koefisien', fmt(koefisien.value)],
@@ -186,10 +186,13 @@ const printPdf = () => {
           </VCol>
           <VCol cols="12" md="4">
             <VTextField
-              v-model.number="jpPerRombel"
+              :model-value="JP_PER_ROMBEL"
               type="number"
-              min="1"
-              label="JP PKL per Rombel (Standar: 46)"
+              label="JP PKL per Rombel (Baku)"
+              prepend-inner-icon="tabler-lock"
+              hint="Baku sesuai Panduan PKL 2024"
+              persistent-hint
+              readonly
               density="compact"
             />
           </VCol>
