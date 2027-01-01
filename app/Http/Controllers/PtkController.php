@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Rap2hpoutre\FastExcel\FastExcel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use App\Models\Ptk;
 use App\Models\Dudi;
@@ -118,12 +119,16 @@ class PtkController extends Controller
                 'template_excel.mimes' => 'File harus berupa file dengan tipe: xlsx.',
             ]
         );
-        $template_excel = request()->template_excel->store('files', 'public');
-        $data = ['imported_data' => $this->imported_data($template_excel)];
+        $template_excel = request()->template_excel->store('temp-imports', 'local');
+        try {
+            $data = ['imported_data' => $this->imported_data($template_excel)];
+        } finally {
+            Storage::disk('local')->delete($template_excel);
+        }
         return response()->json($data);
     }
     private function imported_data($template_excel){
-        $imported_data = (new FastExcel)->import(storage_path('/app/public/'.$template_excel));
+        $imported_data = (new FastExcel)->import(Storage::disk('local')->path($template_excel));
         $collection = collect($imported_data);
         $multiplied = $collection->map(function ($items, $key) {
             foreach($items as $k => $v){

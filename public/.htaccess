@@ -5,6 +5,9 @@
 
     RewriteEngine On
 
+    # Block execution/access to script files under public/storage
+    RewriteRule ^storage/.*\.(php|phtml|php\d|phar|cgi|pl|py|sh|exe)$ - [F,L,NC]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

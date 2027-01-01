@@ -29,9 +29,43 @@ class SinkronisasiController extends Controller
     {
         set_time_limit(0);
     }
+    private function authorizeSyncAdmin(?string $semesterId = null)
+    {
+        $user = request()->user();
+        $semester = $semesterId
+            ? Semester::find($semesterId)
+            : Semester::where('periode_aktif', 1)->first();
+        if (!$semester) {
+            $semester = Semester::where('periode_aktif', 1)->first();
+        }
+        if (!$user || empty($user->sekolah_id) || !$semester || !$user->hasRole('admin', $semester->nama)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Hanya Administrator yang memiliki akses sinkronisasi.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    private function syncProgressFile(?string $sekolahId): ?string
+    {
+        $clean = basename(trim((string) $sekolahId));
+        if ($clean === '' || !preg_match('/^[a-zA-Z0-9\-]+$/', $clean)) {
+            return null;
+        }
+
+        return 'proses_sync_'.$clean.'.json';
+    }
+
     public function index(){
-        $file = 'proses_sync_'.request()->sekolah_id.'.json';
-        if(Storage::disk('public')->exists($file)){
+        if ($denied = $this->authorizeSyncAdmin(request()->input('semester_id'))) {
+            return $denied;
+        }
+        request()->merge(['sekolah_id' => (string) request()->user()->sekolah_id]);
+        $file = $this->syncProgressFile(request()->sekolah_id);
+        if($file && Storage::disk('public')->exists($file)){
 			Storage::disk('public')->delete($file);
 		}
         $error = NULL;
@@ -283,13 +317,45 @@ class SinkronisasiController extends Controller
         ];
     }
     public function proses_sync(){
-        $argumen = ['satuan' => request()->satuan, 'akses' => 1, 'sekolah_id' => request()->sekolah_id, 'semester_id' => request()->semester_id];
-        Artisan::call('sinkron:'.request()->tujuan, $argumen);
+        if ($denied = $this->authorizeSyncAdmin(request()->input('semester_id'))) {
+            return $denied;
+        }
+        $tujuan = strtolower(trim((string) request()->tujuan));
+        if (!in_array($tujuan, ['dapodik'], true)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Tujuan sinkronisasi tidak valid.',
+            ], 422);
+        }
+        $satuan = (string) request()->satuan;
+        if ($satuan !== '' && !preg_match('/^[a-z0-9_]+$/i', $satuan)) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Parameter satuan sinkronisasi tidak valid.',
+            ], 422);
+        }
+        $sekolahId = (string) request()->user()->sekolah_id;
+        $argumen = ['satuan' => $satuan, 'akses' => 1, 'sekolah_id' => $sekolahId, 'semester_id' => request()->semester_id];
+        Artisan::call('sinkron:'.$tujuan, $argumen);
     }
     public function hitung(){
-        $file = 'proses_sync_'.request()->route('sekolah_id').'.json';
+        if ($denied = $this->authorizeSyncAdmin(request()->input('semester_id'))) {
+            return $denied;
+        }
+        $requestedSekolahId = (string) request()->route('sekolah_id');
+        $userSekolahId = (string) request()->user()->sekolah_id;
+        if ($requestedSekolahId !== '' && $requestedSekolahId !== $userSekolahId) {
+            return response()->json([
+                'color' => 'error',
+                'title' => 'Gagal!',
+                'text' => 'Akses ditolak untuk sekolah lain.',
+            ], 403);
+        }
+        $file = $this->syncProgressFile($userSekolahId);
         $json = NULL;
-        if(Storage::disk('public')->exists($file)){
+        if($file && Storage::disk('public')->exists($file)){
 			$json = Storage::disk('public')->get($file);
 		}
 		$data = [

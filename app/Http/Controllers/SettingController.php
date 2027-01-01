@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use App\Services\ImageSanitizer;
 use App\Services\PasswordBawaan;
 use App\Services\FotoSiswa;
 use App\Exports\PenggunaExport;
@@ -308,7 +309,14 @@ class SettingController extends Controller
         }
         $logo_sekolah = NULL;
         if($request->bg_login){
-            $bg_login = $request->bg_login->store('images', 'public');
+            $bg_login = ImageSanitizer::storeSanitized($request->file('bg_login'), 'images');
+            if (!$bg_login) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Berkas Kustom Background tidak valid atau rusak. Gunakan gambar JPG/PNG asli.',
+                ], 422);
+            }
             Setting::updateOrCreate(
                 [
                     'key' => 'bg_login',
@@ -321,7 +329,14 @@ class SettingController extends Controller
         // TTD kepala sekolah & ukuran/margin-nya berlaku per TAHUN PELAJARAN (Ganjil & Genap sama) — lihat
         // setting_per_tahun() di functions.php. Dulu per semester: semester Genap harus unggah & atur ulang.
         if($request->ttd_kepsek){
-            $ttd_kepsek = $request->ttd_kepsek->store('images', 'public');
+            $ttd_kepsek = ImageSanitizer::storeSanitized($request->file('ttd_kepsek'), 'images');
+            if (!$ttd_kepsek) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Berkas TTD Kepala Sekolah tidak valid atau rusak. Gunakan gambar JPG/PNG asli.',
+                ], 422);
+            }
             simpan_setting_per_tahun('ttd_kepsek', $request->sekolah_id, $request->semester_aktif, '/storage/images/'.basename($ttd_kepsek));
         }
         foreach(['ttd_tinggi', 'ttd_lebar', 'ttd_top', 'ttd_left'] as $kunci){
@@ -329,7 +344,14 @@ class SettingController extends Controller
         }
         if($request->photo){
             $sekolah = Sekolah::find($request->sekolah_id);
-            $logo = $request->photo->store('images', 'public');
+            $logo = ImageSanitizer::storeSanitized($request->file('photo'), 'images');
+            if (!$logo) {
+                return response()->json([
+                    'color' => 'error',
+                    'title' => 'Gagal!',
+                    'text' => 'Berkas Logo Sekolah tidak valid atau rusak. Gunakan gambar JPG/PNG asli.',
+                ], 422);
+            }
             $sekolah->logo_sekolah = basename($logo);
             $sekolah->save();
             Setting::updateOrCreate(

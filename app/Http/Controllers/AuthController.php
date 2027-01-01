@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ImageSanitizer;
 use App\Services\PasswordBawaan;
 use App\Services\StructuralRoleCarryOverService;
 use Illuminate\Http\Request;
@@ -410,7 +411,14 @@ class AuthController extends Controller
                 PasswordBawaan::ingat($user->password, $user->default_password, request()->password === $user->default_password);
             }
             if(request()->photo){
-                $photo = request()->photo->store('profile-photos', 'public');
+                $photo = ImageSanitizer::storeSanitized(request()->file('photo'), 'profile-photos');
+                if (!$photo) {
+                    return response()->json([
+                        'color' => 'error',
+                        'title' => 'Gagal!',
+                        'text' => 'Berkas foto tidak valid atau rusak. Gunakan gambar JPG/PNG asli.',
+                    ], 422);
+                }
                 $user->profile_photo_path = 'profile-photos/'.basename($photo);
                 $ptk = Ptk::find($user->guru_id);
                 if($ptk){

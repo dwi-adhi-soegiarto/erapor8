@@ -1213,13 +1213,13 @@ class ReferensiController extends Controller
                     'template_excel.mimes' => 'Template TP harus berupa file dengan ekstensi: xlsx.',
                 ]
             );
-            $file_path = request()->template_excel->store('files', 'public');
+            $file_path = request()->template_excel->store('temp-imports', 'local');
             $id = (request()->cp_id) ?? request()->kompetensi_dasar_id;
             // TemplateTp menolak (422 di kolom template_excel) berkas yang bukan template TP / berisi NISN / nama siswa.
             // Error lain dikembalikan sebagai pesan jelas (bukan 500 polos yang tampil sebagai modal kosong).
             $import = new TemplateTp(request()->pembelajaran_id, request()->mata_pelajaran_id, $id, request()->rombongan_belajar_id);
             try {
-                Excel::import($import, storage_path('/app/public/'.$file_path));
+                Excel::import($import, Storage::disk('local')->path($file_path));
             } catch (ValidationException $e) {
                 throw $e;
             } catch (\Throwable $e) {
@@ -1230,7 +1230,7 @@ class ReferensiController extends Controller
                     'text' => 'Template TP gagal diproses. Pastikan berkas adalah Template TP (.xlsx) yang diunduh dari halaman ini dan belum diubah susunannya. Detail: '.Str::limit($e->getMessage(), 200),
                 ], 500);
             } finally {
-                Storage::disk('public')->delete($file_path);
+                Storage::disk('local')->delete($file_path);
             }
             $data = [
                 'color' => 'success',

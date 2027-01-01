@@ -705,7 +705,7 @@ class PenilaianController extends Controller
                 'template_excel.mimes' => 'File harus berupa file dengan ekstensi: xlsx.',
             ]
         );
-        $file_path = request()->template_excel->store('files', 'public');
+        $file_path = request()->template_excel->store('temp-imports', 'local');
         try {
             return $this->proses_upload_nilai($file_path);
         } catch (\Throwable $e) {
@@ -715,7 +715,7 @@ class PenilaianController extends Controller
                 'opsi' => request()->opsi, 'pembelajaran_id' => request()->pembelajaran_id, 'user_id' => request()->user()?->user_id,
                 'error' => mb_substr($e->getMessage(), 0, 300),
             ]);
-            Storage::disk('public')->delete($file_path);
+            Storage::disk('local')->delete($file_path);
             return response()->json([
                 'color' => 'error',
                 'title' => 'Gagal!',
@@ -734,7 +734,7 @@ class PenilaianController extends Controller
                 });
             })->orderBy('created_at')->get();
             $list = [];
-            $collection = (new NilaiSumatifLingkupMateri())->toCollection(storage_path('/app/public/'.$file_path));
+            $collection = (new NilaiSumatifLingkupMateri())->toCollection(Storage::disk('local')->path($file_path));
             
             foreach($collection as $rows){
                 foreach ($rows as $row) {
@@ -753,7 +753,7 @@ class PenilaianController extends Controller
             }
         } elseif(request()->opsi == 'sumatif-akhir-semester'){
             $list = [];
-            $collection = (new NilaiSumatifAkhirSemester())->toCollection(storage_path('/app/public/'.$file_path));
+            $collection = (new NilaiSumatifAkhirSemester())->toCollection(Storage::disk('local')->path($file_path));
             
             foreach($collection as $rows){
                 foreach ($rows as $row) {
@@ -767,14 +767,14 @@ class PenilaianController extends Controller
         } else {
             // Format NISN (mis. Excel "e-Rapor v8" dari budutwj): baris judul berisi NISN + NILAI AKHIR,
             // tanpa PD_ID. Templat asli e-Rapor (ada PD_ID) tetap lewat jalur lama di bawah.
-            $mentah = (new NilaiAkhirNisnImport())->toCollection(storage_path('/app/public/'.$file_path))->first() ?? collect();
+            $mentah = (new NilaiAkhirNisnImport())->toCollection(Storage::disk('local')->path($file_path))->first() ?? collect();
             $judul = NilaiAkhirNisnImport::cariJudul($mentah);
             if ($judul) {
                 $data = $this->simpan_nilai_nisn($mentah, $judul);
-                Storage::disk('public')->delete($file_path);
+                Storage::disk('local')->delete($file_path);
                 return response()->json($data);
             }
-            $collection = (new NilaiAkhirImport(request()->rombongan_belajar_id, request()->pembelajaran_id, request()->sekolah_id, request()->merdeka))->toCollection(storage_path('/app/public/'.$file_path));
+            $collection = (new NilaiAkhirImport(request()->rombongan_belajar_id, request()->pembelajaran_id, request()->sekolah_id, request()->merdeka))->toCollection(Storage::disk('local')->path($file_path));
             if($collection->count() == 1){
                 $data = $this->simpan_nilai_import($collection->first());
             } else {
@@ -784,10 +784,10 @@ class PenilaianController extends Controller
                     'text' => 'Format Import salah. Silahkan Unduh Template ulang!',
                 ];
             }
-            Storage::disk('public')->delete($file_path);
+            Storage::disk('local')->delete($file_path);
             return response()->json($data);
         }
-        Storage::disk('public')->delete($file_path);
+        Storage::disk('local')->delete($file_path);
         
         $data = [
             'color' => 'success',
